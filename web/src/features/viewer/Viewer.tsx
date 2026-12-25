@@ -175,6 +175,7 @@ export function Viewer(props: Props) {
         onRightClick()
       }}
       role="img"
+      data-viewer
       aria-label={t.viewer.label}
     >
       {view && points.aids.has('grid') && <Grid sheet={drawing} view={view} screen={screen} />}

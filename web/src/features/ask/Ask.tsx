@@ -9,6 +9,7 @@ import { BarMotion } from './BarMotion'
 import { Composer } from './Composer'
 import { Conversation } from './Conversation'
 import { RestBar } from './RestBar'
+import { keepPress } from './keepPress'
 import { withMentions, type Mention } from './mentions'
 import { Notice, SetUp } from './SetUp'
 import { useChat, type About } from './useChat'
@@ -61,10 +62,17 @@ export default function Ask({ about, changing, inPanel, panel, wide, first, onWi
   const isDockOpen = wide && !inPanel
   /** What is written stays in sight. Only an empty bar gets small by itself. */
   const isEmpty = draft.trim() === '' && mentions.length === 0
-  const leave = useEffectEvent(() => isEmpty && onWide(false))
+  const leave = useEffectEvent((event: Event) => {
+    const { target } = event
+    if (!(target instanceof Element) || !target.isConnected || dock.current?.contains(target)) return
+    // The first click on the drawing only leaves the question. It must not select or draw something by accident.
+    const isInUse = isEmpty || dock.current?.contains(document.activeElement)
+    if (event instanceof PointerEvent && event.button === 0 && isInUse && target.closest('[data-viewer]')) keepPress(event)
+    if (isEmpty) onWide(false)
+  })
   useEffect(() => {
     if (!isDockOpen) return
-    const elsewhere = ({ target }: Event) => target instanceof Node && target.isConnected && !dock.current?.contains(target) && leave()
+    const elsewhere = (event: Event) => leave(event)
     document.addEventListener('pointerdown', elsewhere, true)
     document.addEventListener('focusin', elsewhere)
     return () => {
