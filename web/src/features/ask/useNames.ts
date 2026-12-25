@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { queries } from '../../lib/queries'
 import type { Mention } from './mentions'
 
-export type Name = Mention & { count?: number }
+type Name = Mention & { count?: number }
 
 /** The layers and blocks of the sheet, for the list behind `@`. It asks for them only while that list is open. */
 export function useNames(docId: string, layout: string, enabled: boolean): { names: Name[]; loading: boolean } {

@@ -78,12 +78,16 @@ Orange means "main action", "chosen" or "on". Do not use it as decoration. The l
 | A menu or a window opens | `.pop`, 200ms |
 | Something new comes in | `.rise`, 260ms, or `.swap` for a new tab |
 | A panel opens or closes | `.panel-motion`, 320ms |
+| The content of a box changes its height | `ref={fluidHeight}`, 260ms |
 | The view goes to a place | The glide in `canvas/glide.ts` |
 
+- **Everything that changes its size, or opens, closes or moves a panel, does so fluidly. It never jumps.** This also counts for a box that grows because its content changes, and for everything beside it that has to make room.
+- It can turn around in the middle: a second click goes on from where it is now.
+- While a person drags an edge, it follows the pointer at once, without a transition.
 - `--ease-fluid` is the curve for everything that moves.
 - Movement shows where something comes from or goes to. Something that moves again and again is only for a special state, such as the highest effort.
 - Everything stands still with `prefers-reduced-motion`.
-- Move with `transform` and `opacity`, and keep 60 frames a second.
+- Move with `transform` and `opacity` where you can, and keep 60 frames a second. Animate a real size only when the things around it must make room, and never paint the drawing again in each frame of it.
 
 ## Keyboard focus
 
@@ -108,3 +112,4 @@ A 2px orange outline. For a text field it goes around the whole field. A list ke
 
 - Light and dark, English and Chinese, mouse and finger, and phone width.
 - Every corner, height, colour and icon comes from this page.
+- Nothing jumps to another size or place: open, close and change every part once, also quickly twice.

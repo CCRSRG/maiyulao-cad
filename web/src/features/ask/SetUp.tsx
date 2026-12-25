@@ -23,10 +23,11 @@ export function Notice({ service, onAgree }: { service: string; onAgree: () => v
   return (
     <>
       <h2 className="font-semibold text-ink">{ask.title}</h2>
-      <p>{ask.intro}</p>
-      <p className="rounded-lg bg-warn-soft p-3 text-ink">{ask.sends(service)}</p>
-      <p className="text-muted">{ask.plan}</p>
-      <button type="button" className="primary" onClick={onAgree}>{ask.agree}</button>
+      <p>{ask.sends(service)}</p>
+      <div className="flex w-full flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted">{ask.plan}</p>
+        <button type="button" className="primary" onClick={onAgree}>{ask.agree}</button>
+      </div>
     </>
   )
 }

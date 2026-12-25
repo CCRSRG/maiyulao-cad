@@ -1,9 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { createElement, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { AtSignIcon, BoxIcon, ChevronDownIcon, GlobeIcon, LayersIcon, PlusIcon, SlashIcon, SquarePenIcon, XIcon } from 'lucide-react'
 import { MAX_QUESTION } from '../../../shared/chat'
 import { useI18n } from '../../i18n/useI18n'
-import { count } from '../../lib/format'
+import { count, lookUp } from '../../lib/format'
 import { IconButton } from '../../ui/Buttons'
+import { fluidHeight } from '../../ui/fluidHeight'
+import { joinRefs } from '../../ui/joinRefs'
 import { tip } from '../../ui/tip'
 import { EffortSlider } from './EffortSlider'
 import { Glow } from './Glow'
@@ -19,6 +21,7 @@ const MAX_HEIGHT = 140
 const MAX_ROWS = 60
 const TAB = 'Tab'
 const ICON = 'size-3.5'
+const KIND_ICONS = { layer: LayersIcon, block: BoxIcon }
 
 type Opened = 'more' | 'model' | 'effort' | 'questions' | 'names'
 
@@ -135,7 +138,7 @@ export function Composer({
       return matching(left, query, MAX_ROWS).map((one) => ({
         id: `${one.kind} ${one.name}`,
         name: one.name,
-        icon: one.kind === 'layer' ? <LayersIcon className="size-3.5" /> : <BoxIcon className="size-3.5" />,
+        icon: createElement(KIND_ICONS[one.kind], { className: 'size-3.5' }),
         note: `${ask.kinds[one.kind]} ${count(one.count ?? 0)}`,
         pick: () => mention({ kind: one.kind, name: one.name }),
       }))
@@ -157,7 +160,7 @@ export function Composer({
 
   const isComplete = canSend && !running && draft.trim() !== '' && withMentions(draft, mentions, ask).length <= MAX_QUESTION
   const atMost = effort !== undefined && effort === model?.efforts.at(-1)
-  const nameOf = (level: string) => (ask.efforts as Record<string, string>)[level] ?? level
+  const effortName = effort ? (lookUp(ask.efforts, effort) ?? effort) : ask.defaultEffort
 
   const onKeyDown = (event: KeyboardEvent) => {
     // Enter and Escape first belong to the Chinese input. Safari only tells so with the old key code.
@@ -201,11 +204,7 @@ export function Composer({
 
   return (
     <div
-      ref={(element) => {
-        root.current = element
-        if (typeof ref === 'function') return ref(element)
-        if (ref) ref.current = element
-      }}
+      ref={joinRefs(root, ref)}
       data-bar={floats ? '' : undefined}
       className={`relative rounded-xl bg-raised has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-accent ${floats ? 'floating w-120 max-w-full @min-[60rem]:max-w-[calc(100cqw-14*var(--control)-7.5rem)]' : 'w-full shadow-[inset_0_0_0_1px_var(--line)]'}`}
       onKeyDown={onKeyDown}
@@ -217,20 +216,22 @@ export function Composer({
       }}
     >
       <Glow on={atMost} moving={focused || running} text={draft} />
-      {(mentions.length > 0 || search) && (
-        <div className="relative flex flex-wrap gap-1 px-1.5 pt-1.5">
-          {mentions.map((one) => (
-            <Chip
-              key={`${one.kind} ${one.name}`}
-              icon={one.kind === 'layer' ? <LayersIcon className="size-3" /> : <BoxIcon className="size-3" />}
-              name={one.name}
-              remove={ask.remove(one.name)}
-              onRemove={() => onMentions(mentions.filter((other) => other !== one))}
-            />
-          ))}
-          {search && <Chip icon={<GlobeIcon className="size-3" />} name={ask.steps.search} hint={ask.searchOn} remove={ask.remove(ask.steps.search)} onRemove={() => choice.setSearch(false)} />}
-        </div>
-      )}
+      <div ref={fluidHeight} className="relative">
+        {(mentions.length > 0 || search) && (
+          <div className="flex flex-wrap gap-1 px-1.5 pt-1.5">
+            {mentions.map((one) => (
+              <Chip
+                key={`${one.kind} ${one.name}`}
+                icon={createElement(KIND_ICONS[one.kind], { className: 'size-3' })}
+                name={one.name}
+                remove={ask.remove(one.name)}
+                onRemove={() => onMentions(mentions.filter((other) => other !== one))}
+              />
+            ))}
+            {search && <Chip icon={<GlobeIcon className="size-3" />} name={ask.steps.search} hint={ask.searchOn} remove={ask.remove(ask.steps.search)} onRemove={() => choice.setSearch(false)} />}
+          </div>
+        )}
+      </div>
       <div className="relative">
         <textarea
           ref={box}
@@ -272,8 +273,8 @@ export function Composer({
           </button>
         )}
         {model && model.efforts.length > 0 && (
-          <button type="button" className="control turns prompt-pick text-xs" aria-label={`${ask.effort}: ${effort ? nameOf(effort) : ask.defaultEffort}`} {...tip(ask.effort)} {...opener('effort')}>
-            <span className="truncate">{effort ? nameOf(effort) : ask.defaultEffort}</span>
+          <button type="button" className="control turns prompt-pick text-xs" aria-label={`${ask.effort}: ${effortName}`} {...tip(ask.effort)} {...opener('effort')}>
+            <span className="truncate">{effortName}</span>
           </button>
         )}
         <span className="flex-1" />

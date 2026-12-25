@@ -398,8 +398,6 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     />
   )
 
-  const restBar = <RestBar selected={selection.length} onOpen={openAskBar} onNear={() => void loadAsk().catch(() => {})} />
-
   const setLayer = (name: string) => {
     layer.setName(name)
     showLayer(name)
@@ -636,7 +634,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
                       onOpen={() => changeTab('ask')}
                       onClose={closeAsk}
                     />
-                  ) : restBar)}
+                  ) : <RestBar selected={selection.length} onOpen={openAskBar} onNear={() => void loadAsk().catch(() => {})} />)}
                 </div>
                 <div className="flex w-full flex-wrap items-end justify-between gap-2">
                   <div className="flex justify-start">

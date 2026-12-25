@@ -59,9 +59,9 @@ export const zhCN: Messages = {
     close: '关闭对话',
     title: '就这张图纸提问',
     chat: '对话',
-    intro: 'Claude 会查看打开的图纸，并用 CAD 程序量出的数字回答。它不能修改任何内容。',
-    sends: (service) => `您的问题会发送给 ${service}，同时发送回答所需的文件名，以及图纸中的名称、文字和数字。图纸文件本身留在本机。`,
-    plan: '这里使用本机的 Claude Code 和您自己的登录。每个问题都会计入您的套餐用量。',
+    intro: 'Claude 会测量打开的图纸并回答，不能修改任何内容。',
+    sends: (service) => `您的问题，以及图纸中的名称、文字和数字会发送给 ${service}。图纸文件留在本机。`,
+    plan: '使用您自己的 Claude Code 和套餐用量。',
     agree: '同意并开始',
     starting: '正在查找 Claude Code',
     setUp: {

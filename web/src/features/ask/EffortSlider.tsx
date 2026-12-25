@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import { useI18n } from '../../i18n/useI18n'
+import { lookUp } from '../../lib/format'
 
 type Props = {
   id: string
@@ -15,7 +16,7 @@ type Props = {
 /** How hard the AI thinks. The highest level is in the accent colour, and also lights up the bar. */
 export function EffortSlider({ id, efforts, effort, onChange, place }: Props) {
   const { ask } = useI18n().t
-  const nameOf = (level: string) => (ask.efforts as Record<string, string>)[level] ?? level
+  const nameOf = (level: string) => lookUp(ask.efforts, level) ?? level
   const last = efforts.length - 1
   const at = effort ? efforts.indexOf(effort) : Math.floor(last / 2)
   const name = effort ? nameOf(effort) : ask.defaultEffort

@@ -65,10 +65,9 @@ export const en = {
     close: 'Close the chat',
     title: 'Ask about this drawing',
     chat: 'Chat',
-    intro: 'Claude looks at the open drawing and answers with numbers that the CAD program measures. It cannot change anything.',
-    sends: (service: string) =>
-      `Your questions go to ${service}, with the file name, names, texts and numbers from the drawing that an answer needs. The file itself stays on this computer.`,
-    plan: 'This uses the Claude Code on this computer, with your own sign-in. Each question counts towards your plan.',
+    intro: 'Claude measures the open drawing and answers. It cannot change anything.',
+    sends: (service: string) => `Your questions, and the names, texts and numbers from the drawing go to ${service}. The drawing file stays here.`,
+    plan: 'Uses your own Claude Code and its plan.',
     agree: 'Agree and start',
     starting: 'Looking for Claude Code',
     setUp: {

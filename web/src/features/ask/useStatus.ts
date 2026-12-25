@@ -22,7 +22,12 @@ export function useStatus() {
   const status = useQuery({ ...queries.assistant(), placeholderData: lastReady })
   const { data, isPlaceholderData } = status
   useEffect(() => {
-    if (data && !isPlaceholderData) localStorage.setItem(LAST, JSON.stringify(data))
+    if (!data || isPlaceholderData) return
+    try {
+      localStorage.setItem(LAST, JSON.stringify(data))
+    } catch {
+      // The browser keeps nothing. The next time only starts without it.
+    }
   }, [data, isPlaceholderData])
   return status
 }

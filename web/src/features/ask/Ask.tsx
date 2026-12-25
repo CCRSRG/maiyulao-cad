@@ -2,7 +2,9 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'rea
 import { createPortal } from 'react-dom'
 import { SparklesIcon, XIcon } from 'lucide-react'
 import { useI18n } from '../../i18n/useI18n'
+import { ApiError } from '../../lib/api'
 import { IconButton } from '../../ui/Buttons'
+import { fluidHeight } from '../../ui/fluidHeight'
 import { ScrollArea } from '../../ui/ScrollArea'
 import { Problem } from '../../ui/Status'
 import { BarMotion } from './BarMotion'
@@ -100,6 +102,13 @@ export default function Ask({ about, changing, inPanel, panel, wide, first, onWi
       />
     )
 
+  // The sign-in can end in the middle of a chat, and then the page says so.
+  const isSignedOut = last?.problem instanceof ApiError && last.problem.code === 'AI_SIGNED_OUT'
+  const { refetch } = status
+  useEffect(() => {
+    if (isSignedOut) void refetch()
+  }, [isSignedOut, refetch])
+
   const send = (words: string) => {
     chat.send(withMentions(words, mentions, ask))
     setDraft('')
@@ -139,7 +148,7 @@ export default function Ask({ about, changing, inPanel, panel, wide, first, onWi
     <>
       {!inPanel && (wide ? (
         <div ref={dock} className="flex max-w-full flex-col items-center gap-2">
-          {todo && <div className="floating pop flex max-h-80 w-140 max-w-full flex-col items-start gap-3 overflow-y-auto rounded-xl p-4">{todo}</div>}
+          {todo && <div ref={fluidHeight} data-keeps-keys onKeyDown={({ key }) => key === 'Escape' && onWide(false)} className="floating pop flex max-h-80 w-120 max-w-full flex-col items-start gap-2 overflow-y-auto rounded-xl p-3">{todo}</div>}
           {composer}
         </div>
       ) : (
