@@ -82,8 +82,8 @@ const isAdded = (edit: Edit | { action: AddAction }): edit is { action: AddActio
 export function Viewer(props: Props) {
   const { t } = useI18n()
   const { ref, drawing, svg, hidden, mode, units, marks, room, notes, selection, leaving, pending, paint, dimStyles, points, picks, picked, writing, onZoom, onRightClick } = props
-  const { rootRef, screen, view, setView, limits, percent, fit, zoomBy, focus, zoomInto, previous } = useViewport(drawing)
-  const hostRef = usePaint({ svg, elements: drawing.elements, view, screen, hidden })
+  const { rootRef, screen, view, way, setView, limits, percent, fit, zoomBy, zoomTo, focus, zoomInto, previous } = useViewport(drawing)
+  const hostRef = usePaint({ svg, elements: drawing.elements, view, way, screen, hidden })
   const crossRef = useRef<SVGSVGElement>(null)
   const readoutRef = useRef<HTMLParagraphElement>(null)
   const pointRef = useRef<PointHandle>(null)
@@ -144,7 +144,7 @@ export function Viewer(props: Props) {
   useImperativeHandle(ref, () => ({
     fit,
     zoomBy,
-    zoomTo: (scale) => zoomBy((scale * 100) / percent),
+    zoomTo,
     focus,
     zoomInto,
     previous,
