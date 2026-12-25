@@ -1,0 +1,135 @@
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import type { ChatEvent, Step } from '../../../shared/chat.ts'
+import { api, ApiError } from '../../lib/api.ts'
+
+/** An answer is words and steps, in the order they came. */
+export type Part = { type: 'text'; text: string } | { type: 'step'; step: Step; state: 'running' | 'done' | 'failed' }
+
+export type Message = {
+  id: number
+  question: string
+  parts: Part[]
+  state: 'running' | 'done' | 'stopped' | 'failed'
+  problem?: unknown
+  resetsAt?: number
+}
+
+/** Parts that did not change stay the same objects, so the page draws only the new one. */
+function withEvent(parts: Part[], event: Exclude<ChatEvent, { type: 'end' }>): Part[] {
+  if (event.type === 'step') return [...parts, { type: 'step', step: event.step, state: 'running' }]
+  if (event.type === 'step-end') {
+    return parts.map((part) => (part.type === 'step' && part.step.id === event.id ? { ...part, state: event.failed ? 'failed' : 'done' } : part))
+  }
+  const last = parts.at(-1)
+  if (last?.type === 'text') return [...parts.slice(0, -1), { type: 'text', text: last.text + event.text }]
+  // A new part is a new paragraph anyway.
+  const text = event.text.trimStart()
+  return text ? [...parts, { type: 'text', text }] : parts
+}
+
+/** What the question is about, at the moment it is sent. */
+export type About = { docId: string; layout: string; selected: string[] }
+
+type Options = {
+  about: About
+  /** What the person chose. It counts for the next question, also in the middle of a chat. */
+  model?: string
+  effort?: string
+  search?: boolean
+  /** A change is still on its way to the CLI. The question waits for it, so the answer is about what the person sees. */
+  changing: boolean
+  /** False while nobody sees the chat. */
+  shown: boolean
+}
+
+/** One chat about one drawing. It lives as long as the drawing is open, or until the person starts a new one. */
+export function useChat({ about, model, effort, search, changing, shown }: Options) {
+  const [chat, setChat] = useState<string>(() => crypto.randomUUID())
+  const [messages, setMessages] = useState<Message[]>([])
+  /** The answer that is being made. Without one, a running message still waits for its turn. */
+  const answer = useRef<AbortController | null>(null)
+  /** The helper knows a chat only after its first question. */
+  const isKnown = useRef(false)
+  const last = messages.at(-1)
+  const running = last?.state === 'running'
+
+  const run = useEffectEvent(async ({ id, question }: Message) => {
+    const stop = new AbortController()
+    answer.current = stop
+    isKnown.current = true
+    const change = (next: (message: Message) => Partial<Message>) =>
+      setMessages((all) => all.map((message) => (message.id === id && message.state === 'running' ? { ...message, ...next(message) } : message)))
+    try {
+      for await (const event of api.ask(about.docId, { chat, question, layout: about.layout, selected: about.selected, model, effort, search }, stop.signal)) {
+        if (event.type !== 'end') change(({ parts }) => ({ parts: withEvent(parts, event) }))
+        else {
+          const { problem } = event
+          change(() => (problem ? { state: 'failed', problem: new ApiError(problem.code, problem.message), resetsAt: problem.resetsAt } : { state: 'done' }))
+          return
+        }
+      }
+      // Without its last line, the answer is not complete. The helper has stopped.
+      throw new ApiError('HELPER_DOWN', 'The local helper did not answer.')
+    } catch (problem) {
+      // After a stop the message already says so, and this changes nothing.
+      change(() => ({ state: 'failed', problem }))
+    } finally {
+      if (answer.current === stop) answer.current = null
+    }
+  })
+  useEffect(() => {
+    if (last?.state === 'running' && !changing && !answer.current) void run(last)
+  }, [changing, last])
+
+  const send = (question: string) => {
+    if (running || !question.trim()) return
+    setMessages((all) => [...all, { id: (all.at(-1)?.id ?? 0) + 1, question: question.trim(), parts: [], state: 'running' }])
+  }
+  const stop = () => {
+    answer.current?.abort()
+    answer.current = null
+    setMessages((all) => all.map((message) => (message.state === 'running' ? { ...message, state: 'stopped' } : message)))
+  }
+
+  const stopNow = useEffectEvent(stop)
+
+  useEffect(() => {
+    const end = () => {
+      answer.current?.abort()
+      if (isKnown.current) api.endChat(chat)
+      isKnown.current = false
+    }
+    // Also when the browser keeps the page for the Back button: it may throw it away later without a word.
+    const leave = () => {
+      stopNow()
+      end()
+    }
+    window.addEventListener('pagehide', leave)
+    return () => {
+      window.removeEventListener('pagehide', leave)
+      end()
+    }
+  }, [chat])
+
+  const isIdle = !shown && !running
+  const wasUsed = messages.length > 0
+  useEffect(() => {
+    if (isIdle && wasUsed) api.restChat(chat)
+  }, [isIdle, wasUsed, chat])
+
+  return {
+    messages,
+    running,
+    send,
+    stop,
+    /** Sends the last question again, in place of the answer that failed. */
+    again: () => {
+      setMessages((all) => all.map((message) => (message === all.at(-1) ? { ...message, parts: [], state: 'running', problem: undefined, resetsAt: undefined } : message)))
+    },
+    startNew: () => {
+      stop()
+      setMessages([])
+      setChat(crypto.randomUUID())
+    },
+  }
+}

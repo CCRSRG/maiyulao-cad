@@ -16,6 +16,7 @@ import type { AddTool, Doc, Notify, Side, Tab, Theme, Units } from '../../lib/ty
 import { IconButton } from '../../ui/Buttons'
 import { Segments } from '../../ui/Segments'
 import { Problem, Working } from '../../ui/Status'
+import { RestBar } from '../ask/RestBar'
 import { CheckPanel } from '../check/CheckPanel'
 import { CommandLine } from '../commands/CommandLine'
 import { OPTION_KEYS } from '../commands/options'
@@ -57,6 +58,9 @@ import { useLines } from './useLines'
 import { useProperties } from './useProperties'
 import { useLayerVisibility } from './useLayerVisibility'
 import { useSheet } from './useSheet'
+
+/** Most drawings are opened without it, so it loads when the pointer comes to its bar. The browser loads it only once. */
+const loadAsk = () => import('../ask/Ask')
 
 type Props = {
   doc: Doc
@@ -100,9 +104,20 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
   const [layersOpen, setLayersOpen] = useState(isWide)
   const [helpOpen, setHelpOpen] = useState(false)
   const [panelOpen, setPanelOpen] = useState(isWide)
+  /** The code of the chat, after the first click on its bar. From then on the chat stays, also behind another tab, so an answer can go on. */
+  const [askCode, setAskCode] = useState<Awaited<ReturnType<typeof loadAsk>>>()
+  /** The chat's bar on the drawing is in use. */
+  const [askWide, setAskWide] = useState(false)
+  const [askPanel, setAskPanel] = useState<HTMLElement | null>(null)
+  /** Where the bar was at the first click. */
+  const [askFirst, setAskFirst] = useState<DOMRect>()
+  const barsRef = useRef<HTMLDivElement>(null)
+  /** What to go back to when the chat closes. */
+  const [beforeAsk, setBeforeAsk] = useState<{ tab: Tab; open: boolean }>({ tab: 'takeoff', open: true })
   /** The card for new objects. */
   const [newOpen, setNewOpen] = useState(false)
 
+  const askShown = panelOpen && tab === 'ask'
   const shownSide = tab === 'compare' && before ? side : 'after'
   const sheet = useSheet({ doc, before, theme, showBefore: shownSide === 'before' })
   const layers = useLayerVisibility(sheet.layers)
@@ -185,8 +200,26 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
 
   const changeTab = (next: Tab) => {
     setTab(next)
-    setFocus(null)
+    if (next === 'ask' && tab !== 'ask') setBeforeAsk({ tab, open: panelOpen })
+    // A question can be about the selected objects.
+    setFocus((now) => (next === 'ask' && now?.kind === 'entities' ? now : null))
     setPanelOpen(true)
+  }
+  const openAskBar = () => {
+    if (askShown) {
+      askPanel?.querySelector('textarea')?.focus()
+      return
+    }
+    // It stays open while there is text in it.
+    if (askWide) barsRef.current?.querySelector('textarea')?.focus()
+    if (!askCode) setAskFirst(barsRef.current?.querySelector('[data-rest]')?.getBoundingClientRect())
+    setAskWide(true)
+    // Not `lazy`: React shows its replacement for a while, and the bar would stand still.
+    if (!askCode) loadAsk().then(setAskCode, (error: unknown) => notify(errorText(error, t), { bad: true }))
+  }
+  const closeAsk = () => {
+    setTab(beforeAsk.tab)
+    setPanelOpen(beforeAsk.open)
   }
   const changeSide = (next: Side) => {
     setSide(next)
@@ -330,6 +363,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     onDelete: () => selection.length > 0 && commands.erase(),
     onSelectAll: () => command.mode === 'select' && selectAll(),
     onAid: aids.toggle,
+    onAsk: () => ready && openAskBar(),
   })
 
   const select = () => {
@@ -363,6 +397,8 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
       className={className}
     />
   )
+
+  const restBar = <RestBar selected={selection.length} onOpen={openAskBar} onNear={() => void loadAsk().catch(() => {})} />
 
   const setLayer = (name: string) => {
     layer.setName(name)
@@ -566,30 +602,47 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
               </div>
               {/* The gaps let the pointer through to the drawing. */}
               <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-center gap-2 [&_.floating]:pointer-events-auto">
-                {toast}
-                <div className="flex w-full flex-wrap items-end justify-between gap-2 @min-[52rem]:grid @min-[52rem]:grid-cols-[1fr_auto_1fr]">
+                {/* Above the two bars below. The chat's bar goes down between them when there is room, and grows from there. */}
+                <div
+                  ref={barsRef}
+                  className="flex w-full flex-col items-center gap-2 transition-[margin] duration-300 ease-fluid motion-reduce:transition-none @min-[60rem]:has-data-bar:-mb-[calc(var(--control)+1rem)]"
+                >
+                  {toast}
+                  <CommandLine
+                    name={command.tool === 'select' || command.tool === 'pan' ? null : t.commands[command.tool]}
+                    prompt={command.prompt === 'objects' ? t.prompts.objects(selection.length) : command.prompt && promptText(t, command.prompt, command.values)}
+                    options={command.options.map((id) => ({ keys: OPTION_KEYS[id][0]!, name: t.options[id], isOffer: id === command.offer }))}
+                    typed={line.typed}
+                    offers={line.offers}
+                    cursor={line.cursor}
+                    enter={typeof command.offer === 'number' ? t.commandLine.use(numberText(command.offer)) : command.canFinish ? t.common.done : null}
+                    onRun={line.run}
+                    onOption={line.answer}
+                    onEnter={command.enter}
+                    onCancel={() => {
+                      line.clear()
+                      command.stop()
+                    }}
+                  />
+                  {ready && (askCode ? (
+                    <askCode.default
+                      about={{ docId: doc.id, layout, selected: selection.map((entity) => entity.handle_hex) }}
+                      changing={editing.pending.length > 0}
+                      inPanel={askShown && askPanel !== null}
+                      panel={askPanel}
+                      wide={askWide}
+                      first={askFirst}
+                      onWide={setAskWide}
+                      onOpen={() => changeTab('ask')}
+                      onClose={closeAsk}
+                    />
+                  ) : restBar)}
+                </div>
+                <div className="flex w-full flex-wrap items-end justify-between gap-2">
                   <div className="flex justify-start">
                     <ZoomBar zoom={zoom} onZoom={(factor) => viewer.current?.zoomBy(factor)} onFit={() => viewer.current?.fit()}>
                       <div className="md:hidden"><HistoryButtons {...history} /></div>
                     </ZoomBar>
-                  </div>
-                  <div className="flex min-w-0 justify-center @max-[52rem]:order-first @max-[52rem]:w-full @max-[52rem]:empty:hidden">
-                    <CommandLine
-                      name={command.tool === 'select' || command.tool === 'pan' ? null : t.commands[command.tool]}
-                      prompt={command.prompt === 'objects' ? t.prompts.objects(selection.length) : command.prompt && promptText(t, command.prompt, command.values)}
-                      options={command.options.map((id) => ({ keys: OPTION_KEYS[id][0]!, name: t.options[id], isOffer: id === command.offer }))}
-                      typed={line.typed}
-                      offers={line.offers}
-                      cursor={line.cursor}
-                      enter={typeof command.offer === 'number' ? t.commandLine.use(numberText(command.offer)) : command.canFinish ? t.common.done : null}
-                      onRun={line.run}
-                      onOption={line.answer}
-                      onEnter={command.enter}
-                      onCancel={() => {
-                        line.clear()
-                        command.stop()
-                      }}
-                    />
                   </div>
                   <div className="flex justify-end"><AidsBar aids={aids} /></div>
                 </div>
@@ -598,8 +651,9 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
           </div>
 
           <DetailsPanel open={panelOpen}>
-            {tabs('mx-2 mt-2 shrink-0 lg:hidden')}
-            <div key={tab} className="swap flex min-h-0 flex-1 flex-col">
+            {tab !== 'ask' && tabs('mx-2 mt-2 shrink-0 lg:hidden')}
+            <div ref={setAskPanel} className={tab === 'ask' && ready ? 'swap flex min-h-0 flex-1 flex-col' : 'hidden'} />
+            <div key={tab} className={tab === 'ask' && ready ? 'hidden' : 'swap flex min-h-0 flex-1 flex-col'}>
               {!ready && !sheet.error && <Working title={t.start.reading} />}
               {ready && tab === 'takeoff' && (
                 <TakeoffPanel

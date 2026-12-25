@@ -22,6 +22,7 @@ function Page() {
     onDelete: () => {},
     onSelectAll: () => {},
     onAid: () => {},
+    onAsk: () => told.push('ask'),
   })
   return null
 }
@@ -36,6 +37,11 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   page.window.close()
+})
+
+test('the key for the chat starts no command', () => {
+  press('/', 'l', 'Enter')
+  assert.deepEqual(told, ['ask', 'run line'])
 })
 
 /** Presses one key after the other, as a person does over the drawing. */
