@@ -78,6 +78,7 @@ Tests sit next to the file they test: `snap.ts` and `snap.test.ts`.
 - Use `ChoiceMenu` to pick one of a few things, never the browser's `<select>`. Other menus use `Menu`.
 - Hover labels come from `tip()` in `src/ui/tip.ts`, never the browser's `title`. `IconButton` and `Menu` already have one, and also show the shortcut.
 - Colours and control heights come from the variables in `src/index.css`. Orange is the only accent.
+- Read [docs/design-system.md](docs/design-system.md) before you build or change anything that people see. Use only the corners, sizes, colours and icons that are in it.
 
 ## Code
 
