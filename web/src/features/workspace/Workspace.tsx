@@ -128,6 +128,8 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
   const ready = sheet.sheet !== undefined
   const editable = layout === 'Model' && shownSide === 'after'
   const selection = selectionOf(focus)
+  /** What a question can be about. An object of the older version can be another one in this version. */
+  const asked = shownSide === 'after' ? selection : NONE
   const block = focus?.kind === 'block' ? focus.name : null
   const instances = useQuery({ ...queries.instances(sheet.detailsId, layout, block ?? ''), enabled: ready && block !== null })
   const picking = usePicking({ docId: sheet.shownDoc.id, sheet: layout, hidden: layers.hidden, onFocus: setFocus, notify })
@@ -201,8 +203,8 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
   const changeTab = (next: Tab) => {
     setTab(next)
     if (next === 'ask' && tab !== 'ask') setBeforeAsk({ tab, open: panelOpen })
-    // A question can be about the selected objects.
-    setFocus((now) => (next === 'ask' && now?.kind === 'entities' ? now : null))
+    // A question can be about the selected objects, but only about those in the version that it is sent with.
+    setFocus((now) => (next === 'ask' && shownSide === 'after' && now?.kind === 'entities' ? now : null))
     setPanelOpen(true)
   }
   const openAskBar = () => {
@@ -246,6 +248,10 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     rewritten.current = []
   })
   useEffect(() => refreshFrames(), [sheet.detailsId])
+  // After the drawing is there, so it is ready before the first letter of a question.
+  useEffect(() => {
+    if (ready) void loadAsk().catch(() => {})
+  }, [ready])
   /** What goes on a layer must be visible there. */
   const showLayer = (name: string) => layers.hidden.has(name) && layers.toggle(name)
   const change = (settings: Settings) => {
@@ -624,7 +630,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
                   />
                   {ready && (askCode ? (
                     <askCode.default
-                      about={{ docId: doc.id, layout, selected: selection.map((entity) => entity.handle_hex) }}
+                      about={{ docId: doc.id, layout, selected: asked.map((entity) => entity.handle_hex) }}
                       changing={editing.pending.length > 0}
                       inPanel={askShown && askPanel !== null}
                       panel={askPanel}
@@ -634,7 +640,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
                       onOpen={() => changeTab('ask')}
                       onClose={closeAsk}
                     />
-                  ) : <RestBar selected={selection.length} onOpen={openAskBar} onNear={() => void loadAsk().catch(() => {})} />)}
+                  ) : <RestBar selected={asked.length} onOpen={openAskBar} />)}
                 </div>
                 <div className="flex w-full flex-wrap items-end justify-between gap-2">
                   <div className="flex justify-start">

@@ -10,23 +10,21 @@ type Props = {
   draft?: string
   /** What the AI does now, while the chat is closed. */
   doing?: string | null
-  /** An answer came while the chat was closed. */
-  unseen?: boolean
+  /** What came of the answer while the chat was closed. */
+  unseen?: 'ready' | 'failed'
   onOpen: () => void
-  /** The person is about to open it. */
-  onNear?: () => void
   onStop?: () => void
   /** Only there when a chat has begun. */
   onChat?: () => void
 }
 
 /** The chat while nobody uses it: a small bar at the bottom of the drawing. The rest of the chat loads with the first click. */
-export function RestBar({ ref, selected, draft, doing, unseen, onOpen, onNear, onStop, onChat }: Props) {
+export function RestBar({ ref, selected, draft, doing, unseen, onOpen, onStop, onChat }: Props) {
   const { ask } = useI18n().t
   const Icon = doing ? LoaderCircleIcon : SparklesIcon
-  const text = doing || (unseen ? ask.ready : draft || (selected > 0 ? ask.aboutSelected(selected) : onChat ? ask.followUp : ask.title))
+  const text = doing || (unseen ? ask[unseen] : draft || (selected > 0 ? ask.aboutSelected(selected) : onChat ? ask.followUp : ask.title))
   return (
-    <div ref={ref} onPointerEnter={onNear} onFocus={onNear} data-rest data-bar className="floating flex h-[calc(var(--control)+8px)] w-85 max-w-full items-center gap-0.5 rounded-[10px] p-1">
+    <div ref={ref} data-rest data-bar className="floating flex h-[calc(var(--control)+8px)] w-85 max-w-full items-center gap-0.5 rounded-[10px] p-1">
       <button
         type="button"
         className="flex h-full min-w-0 flex-1 cursor-text items-center gap-2 rounded-md pl-2 text-left"

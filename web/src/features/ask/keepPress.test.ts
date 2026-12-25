@@ -20,3 +20,17 @@ test('one whole press stays away from the page, and the next one arrives', () =>
   press()
   assert.deepEqual(seen, PRESS)
 })
+
+test('a click that comes later, without a press, is not kept', async () => {
+  const { window } = new JSDOM('<main></main>')
+  Object.assign(globalThis, { window })
+  const main = window.document.querySelector('main')!
+  let clicks = 0
+  main.addEventListener('click', () => clicks++)
+  main.addEventListener('pointerdown', keepPress)
+  main.dispatchEvent(new window.Event('pointerdown', { bubbles: true }))
+  main.dispatchEvent(new window.Event('pointerup', { bubbles: true }))
+  await new Promise((resolve) => setTimeout(resolve, 150))
+  main.click()
+  assert.equal(clicks, 1)
+})

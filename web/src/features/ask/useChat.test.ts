@@ -76,7 +76,7 @@ test('an answer grows piece by piece, and the next question belongs to the same 
   await asks()[0]!.send({ type: 'step-end', id: 1, failed: true }, text('\n\nTw'), text('elve 门'))
   assert.deepEqual(now.chat.messages[0]!.parts, [text('Let me see'), { type: 'step', step, state: 'failed' }, text('Twelve 门')])
   await act(async () => now.chat.send('Too early'))
-  assert.equal(asks().length, 1)
+  assert.deepEqual([asks().length, now.chat.messages.length], [1, 1])
   await asks()[0]!.send({ type: 'end' })
   assert.equal(now.chat.messages[0]!.state, 'done')
   await act(async () => now.chat.send('And now?'))
@@ -131,6 +131,23 @@ test('a problem is shown, and the same question can be sent again', async () => 
   // The helper stopped, so the answer ends without its last line.
   await asks()[1]!.close()
   assert.equal(now.chat.messages[0]!.state, 'failed')
+})
+
+test('again asks about the same objects, but about the newest version', async () => {
+  const about = { docId: 'one', layout: 'Model', selected: ['A1', 'A2'] }
+  const { now, draw, ready } = open({ about })
+  await ready
+  const fail = async () => asks().at(-1)!.send({ type: 'end', problem: { code: 'AI_LIMIT', message: 'Limit' } })
+  await act(async () => now.chat.send('How long?'))
+  await fail()
+  await draw({ about: { ...about, layout: 'A1', selected: [] } })
+  await act(async () => now.chat.again())
+  assert.deepEqual([asks()[1]!.body.selected, asks()[1]!.body.layout], [['A1', 'A2'], 'Model'])
+  await fail()
+  await draw({ about: { docId: 'two', layout: 'Model', selected: ['B1'] } })
+  await act(async () => now.chat.again())
+  assert.match(asks()[2]!.url, /docs\/two\/ask/)
+  assert.deepEqual(asks()[2]!.body.selected, ['B1'])
 })
 
 test('the helper hears when nobody looks, and when the chat ends', async () => {

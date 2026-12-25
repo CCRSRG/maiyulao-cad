@@ -12,7 +12,7 @@ import { Glow } from './Glow'
 import { isSame, MAX_MENTIONS, withMentions, type Mention } from './mentions'
 import { PickList, type PickItem } from './PickList'
 import { SendButton } from './SendButton'
-import { matching, optionId, typedBefore } from './typed'
+import { matching, optionId, typedBefore, withQuestion } from './typed'
 import type { ModelChoice } from './useModel'
 import { useExample } from './useExample'
 import { useNames } from './useNames'
@@ -101,6 +101,10 @@ export function Composer({
     return () => document.removeEventListener('pointerdown', elsewhere, true)
   }, [opened])
 
+  /** The next letters belong to the question. A finger would only bring up the keyboard over the answer. */
+  const backToText = () => {
+    if (window.matchMedia('(pointer: fine)').matches) box.current?.focus({ preventScroll: true })
+  }
   const open = (next: Opened, x = opened?.x ?? 0) => {
     setOpened(opened?.list === next ? null : { list: next, x })
     setActive(next === 'model' ? Math.max(0, models.findIndex(({ id }) => id === model?.id)) : 0)
@@ -129,7 +133,7 @@ export function Composer({
     }
     if (list === 'questions') {
       const all = Object.entries(ask.questions).map(([name, question]) => ({
-        id: name, name: `/${name}`, note: question, pick: () => write(typed || !draft.trim() ? question : `${draft.trimEnd()} ${question}`),
+        id: name, name: `/${name}`, note: question, pick: () => write(withQuestion(draft, typed, cursor, question)),
       }))
       return matching(all, query, MAX_ROWS)
     }
@@ -156,6 +160,7 @@ export function Composer({
     setOpened(null)
     setActive(0)
     item.pick()
+    backToText()
   }
 
   const isComplete = canSend && !running && draft.trim() !== '' && withMentions(draft, mentions, ask).length <= MAX_QUESTION
@@ -206,6 +211,7 @@ export function Composer({
     <div
       ref={joinRefs(root, ref)}
       data-bar={floats ? '' : undefined}
+      data-keeps-keys
       className={`relative rounded-xl bg-raised has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-accent ${floats ? 'floating w-120 max-w-full @min-[60rem]:max-w-[calc(100cqw-14*var(--control)-7.5rem)]' : 'w-full shadow-[inset_0_0_0_1px_var(--line)]'}`}
       onKeyDown={onKeyDown}
       onFocus={() => setFocused(true)}
@@ -214,6 +220,8 @@ export function Composer({
         // The keyboard stays in the question. The slider needs the pointer itself.
         if (event.target !== box.current && !(event.target instanceof HTMLInputElement)) event.preventDefault()
       }}
+      // Or it comes to the question, from wherever it was.
+      onClick={() => !root.current?.contains(document.activeElement) && backToText()}
     >
       <Glow on={atMost} moving={focused || running} text={draft} />
       <div ref={fluidHeight} className="relative">
@@ -225,10 +233,16 @@ export function Composer({
                 icon={createElement(KIND_ICONS[one.kind], { className: 'size-3' })}
                 name={one.name}
                 remove={ask.remove(one.name)}
-                onRemove={() => onMentions(mentions.filter((other) => other !== one))}
+                onRemove={() => {
+                  onMentions(mentions.filter((other) => other !== one))
+                  backToText()
+                }}
               />
             ))}
-            {search && <Chip icon={<GlobeIcon className="size-3" />} name={ask.steps.search} hint={ask.searchOn} remove={ask.remove(ask.steps.search)} onRemove={() => choice.setSearch(false)} />}
+            {search && <Chip icon={<GlobeIcon className="size-3" />} name={ask.steps.search} hint={ask.searchOn} remove={ask.remove(ask.steps.search)} onRemove={() => {
+              choice.setSearch(false)
+              backToText()
+            }} />}
           </div>
         )}
       </div>

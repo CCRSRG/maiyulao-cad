@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type Ref } from 'react'
+import { useEffect, useLayoutEffect, useRef, type Ref } from 'react'
 import { SparklesIcon } from 'lucide-react'
 import { useI18n } from '../../i18n/useI18n'
 import { errorText } from '../../lib/api'
@@ -15,14 +15,29 @@ type Props = { messages: Message[]; lastQuestion: Ref<HTMLParagraphElement>; onA
 export function Conversation({ messages, lastQuestion, onAgain }: Props) {
   const { t } = useI18n()
   const area = useRef<HTMLDivElement>(null)
-  const height = useRef(0)
+  const isAtEnd = useRef(true)
   useLayoutEffect(() => {
     const box = area.current
     if (!box) return
-    const asked = messages.at(-1)?.parts.length === 0
-    if (asked || box.scrollTop + box.clientHeight >= height.current - NEAR) box.scrollTop = box.scrollHeight
-    height.current = box.scrollHeight
+    if (messages.at(-1)?.parts.length === 0) isAtEnd.current = true
+    if (isAtEnd.current) box.scrollTop = box.scrollHeight
   }, [messages])
+  useEffect(() => {
+    const box = area.current
+    if (!box) return
+    const onScroll = () => {
+      // A closed panel has no size, and says nothing about where the person was.
+      if (box.clientHeight > 0) isAtEnd.current = box.scrollTop + box.clientHeight >= box.scrollHeight - NEAR
+    }
+    // More of the answer may have come while the panel was closed.
+    const observer = new ResizeObserver(() => isAtEnd.current && (box.scrollTop = box.scrollHeight))
+    observer.observe(box)
+    box.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      observer.disconnect()
+      box.removeEventListener('scroll', onScroll)
+    }
+  }, [])
   return (
     <ScrollArea ref={area} role="log" aria-label={t.ask.chat} className="flex min-h-0 flex-1 flex-col gap-4 p-3 contain-content">
       {messages.map((message) => {

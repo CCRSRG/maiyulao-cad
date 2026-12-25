@@ -66,10 +66,9 @@ export const en = {
     title: 'Ask about this drawing',
     chat: 'Chat',
     intro: 'Claude measures the open drawing and answers. It cannot change anything.',
-    sends: (service: string) => `Your questions, and the names, texts and numbers from the drawing go to ${service}. The drawing file stays here.`,
+    sends: (service: string) => `Your questions, and the file name, names, texts and numbers from the drawing go to ${service}. The drawing file stays here.`,
     plan: 'Uses your own Claude Code and its plan.',
     agree: 'Agree and start',
-    starting: 'Looking for Claude Code',
     setUp: {
       missing: { title: 'Claude Code is not installed', detail: 'The chat uses the Claude Code on your computer. Install it, sign in, then try again.' },
       'signed-out': { title: 'Claude Code is not signed in', detail: 'Run this in a terminal, then try again.' },
@@ -100,6 +99,7 @@ export const en = {
     aboutSelected: (n: number) => (n === 1 ? 'Ask about the selected object' : `Ask about the ${n} selected objects`),
     followUp: 'Ask a follow-up',
     ready: 'The answer is ready',
+    failed: 'The answer failed',
     thinking: 'Thinking…',
     /** When the AI gives a step no title. */
     steps: { look: 'Look at the drawing', ask: 'Ask the drawing', search: 'Search the web' },

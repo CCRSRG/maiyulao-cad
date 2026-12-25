@@ -19,5 +19,11 @@ export function matching<T extends { name: string }>(all: T[], query: string, mo
   return [...places.filter(({ at }) => at === 0), ...places.filter(({ at }) => at > 0)].slice(0, most).map(({ item }) => item)
 }
 
+/** Puts a ready question into what is written. What the person wrote themselves stays. */
+export function withQuestion(text: string, typed: Typed | null, cursor: number, question: string): string {
+  const [before, after] = typed ? [text.slice(0, typed.from), text.slice(cursor)] : [text, '']
+  return [before, question, after].map((part) => part.trim()).filter(Boolean).join(' ')
+}
+
 /** The keyboard stays in the question, so the row that Enter picks is only named by its id. */
 export const optionId = (list: string, index: number) => `${list}-${index}`

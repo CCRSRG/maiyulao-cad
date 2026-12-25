@@ -8,6 +8,8 @@ export type Part = { type: 'text'; text: string } | { type: 'step'; step: Step; 
 export type Message = {
   id: number
   question: string
+  /** What it was about when it was first sent. */
+  about?: About
   parts: Part[]
   state: 'running' | 'done' | 'stopped' | 'failed'
   problem?: unknown
@@ -53,14 +55,17 @@ export function useChat({ about, model, effort, search, changing, shown }: Optio
   const last = messages.at(-1)
   const running = last?.state === 'running'
 
-  const run = useEffectEvent(async ({ id, question }: Message) => {
+  const run = useEffectEvent(async ({ id, question, about: first }: Message) => {
     const stop = new AbortController()
     answer.current = stop
     isKnown.current = true
     const change = (next: (message: Message) => Partial<Message>) =>
       setMessages((all) => all.map((message) => (message.id === id && message.state === 'running' ? { ...message, ...next(message) } : message)))
+    // Again means the same question, also when something else is selected now. After a change the new version counts.
+    const { docId, layout, selected } = first?.docId === about.docId ? first : about
+    change(() => ({ about: { docId, layout, selected } }))
     try {
-      for await (const event of api.ask(about.docId, { chat, question, layout: about.layout, selected: about.selected, model, effort, search }, stop.signal)) {
+      for await (const event of api.ask(docId, { chat, question, layout, selected, model, effort, search }, stop.signal)) {
         if (event.type !== 'end') change(({ parts }) => ({ parts: withEvent(parts, event) }))
         else {
           const { problem } = event

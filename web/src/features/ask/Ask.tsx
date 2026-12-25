@@ -109,15 +109,15 @@ export default function Ask({ about, changing, inPanel, panel, wide, first, onWi
     if (isSignedOut) void refetch()
   }, [isSignedOut, refetch])
 
-  const send = (words: string) => {
-    chat.send(withMentions(words, mentions, ask))
+  const send = () => {
+    chat.send(withMentions(draft, mentions, ask))
     setDraft('')
     setMentions([])
     onWide(false)
     onOpen()
   }
   const exampleButtons = Object.values(ask.questions).slice(0, 3).map((example) => (
-    <button key={example} type="button" className="card px-2.5 py-1.5 text-left" onClick={() => send(example)}>{example}</button>
+    <button key={example} type="button" className="card px-2.5 py-1.5 text-left" onClick={() => chat.send(example)}>{example}</button>
   ))
   const composer = (
     <Composer
@@ -135,7 +135,7 @@ export default function Ask({ about, changing, inPanel, panel, wide, first, onWi
       canSend={isReady && !status.isPlaceholderData}
       asked={messages.length > 0}
       selected={about.selected.length}
-      onSend={() => send(draft)}
+      onSend={send}
       onStop={chat.stop}
       onNew={messages.length > 0 ? chat.startNew : undefined}
       onLeave={inPanel ? onClose : () => onWide(false)}
@@ -157,7 +157,7 @@ export default function Ask({ about, changing, inPanel, panel, wide, first, onWi
           selected={about.selected.length}
           draft={draft}
           doing={doing}
-          unseen={unseen}
+          unseen={unseen ? (last?.state === 'failed' ? 'failed' : 'ready') : undefined}
           onOpen={() => onWide(true)}
           onStop={chat.stop}
           onChat={messages.length > 0 ? onOpen : undefined}
