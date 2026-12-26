@@ -158,6 +158,12 @@ test('a new drawing is an empty sheet that can be drawn on, emptied again and sa
 
     const drawn = ((await (await post(`/docs/${doc.id}/edit`, { action: { op: 'add', layer: 'Wall', shapes: [line] }, targets: [] })).json()) as EditResult).doc
     assert.equal((await about<Drawing>(drawn.id, 'drawing')).elements, 1)
+    // The number of an upright size runs up along its line, as on the plan of an architect.
+    const upright = { type: 'dimension', mode: 'linear', axis: 'y', from: [0, 0], to: [0, 4000], dim_line_point: [-600, 4000], text_middle_point: [-850, 2000], style: dimStyle }
+    const sized = ((await (await post(`/docs/${doc.id}/edit`, { action: { op: 'add', layer: 'Dimension', shapes: [upright] }, targets: [] })).json()) as EditResult).doc
+    const number = (await (await post(`/docs/${sized.id}/export`, { kind: 'dxf', layout: 'Model', notes: [], includeAudit: false })).text()).split(/\r?\n/)
+    const direction = number.slice(number.indexOf('AcDbMText'))
+    assert.deepEqual(['11', '21'].map((code) => Math.round(Number(direction[direction.findIndex((one, i) => i % 2 === 1 && one.trim() === code) + 1]))), [0, 1])
     const { entities } = await get<{ entities: Entity[] }>(`/docs/${drawn.id}/at?layout=Model&bbox=9,9,61,11`)
     const targets = entities.map(({ handle_hex, etype }) => ({ handle_hex, etype }))
     const emptied = ((await (await post(`/docs/${drawn.id}/edit`, { action: { op: 'delete' }, targets })).json()) as EditResult).doc
