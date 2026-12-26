@@ -60,6 +60,8 @@ export const zhCN: Messages = {
   viewer: {
     label: '图纸。滚动滚轮缩放，按住滚轮拖动可平移。',
     drawingSheet: '正在绘制图纸',
+    toModel: '转到模型',
+    unseen: '这张图纸看起来是空的，但其中有无法显示的对象。它们可能在隐藏的图层上，或在缺失的外部参照文件中。',
     noLines: '无法读取这张图纸的精确线条。',
     gettingLines: '正在读取精确线条…',
   },
@@ -303,6 +305,7 @@ export const zhCN: Messages = {
     noPrevious: '没有可以再次选择的上次修改的对象。',
     nothingToSave: '没有任何更改，无需保存。',
     unsavedTitle: '要先保存更改吗？',
+    unsavedNew: (file) => `${file} 还没有保存为文件。打开其他图纸后，所画的内容会丢失。`,
     unsavedDetail: (file) => `打开其他图纸后，对 ${file} 的更改会丢失。原文件不受影响。`,
     saveCopy: '另存为新文件',
     discard: '不保存',
@@ -473,6 +476,7 @@ export const zhCN: Messages = {
     lists: '算量清单',
     copies: '图纸副本',
     edited: '修改后的图纸',
+    newDetail: '把所画的全部内容保存为新文件',
     editedDetail: '另存为新文件，原文件不变',
     notEdited: '还没有任何更改',
     withNotes: (n) => `包含您的 ${n} 条批注`,
@@ -586,7 +590,7 @@ export const zhCN: Messages = {
     UNBOUND_ENTITY_EXTENTS: () => '无法算出图纸的范围。',
   },
   errors: {
-    EMPTY_DRAWING: '这张图纸是空的，请换一个布局或文件。',
+    EMPTY_DRAWING: '这张图纸上没有内容。',
     PARSE_ERROR: '无法读取这个文件，它可能已损坏，或不是真正的 DWG、DXF 文件。',
     UNSUPPORTED_FORMAT: '不支持这种文件，请选择 DWG 或 DXF 文件。',
     UNSUPPORTED_FILE: '请选择 .dwg 或 .dxf 文件。',

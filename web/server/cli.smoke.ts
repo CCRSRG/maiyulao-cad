@@ -151,6 +151,7 @@ test('a new drawing is an empty sheet that can be drawn on, emptied again and sa
       about<LayerInfo[]>(doc.id, 'layer-table'), about<Properties>(doc.id, 'properties'),
       ...['inspect', 'layers', 'rooms', 'audit', 'snap'].map((what) => about(doc.id, what)),
     ])
+    assert.equal(picture.unseen, undefined)
     assert.deepEqual([picture.bbox, picture.elements, measure.units.name, measure.total_visible_entities], [box, 0, name, 0])
     assert.deepEqual(table.map((layer) => layer.name), ['0', 'Wall', 'Door', 'Window', 'Furniture', 'Dimension', 'Text'])
     assert.equal(dimStyles.find((style) => style.name === dimStyle)?.height, height)
@@ -169,6 +170,19 @@ test('a new drawing is an empty sheet that can be drawn on, emptied again and sa
     assert.ok(text.includes('AcDbLine') && !text.includes('AI_REVIEW_NOTES'))
   }))
   await assert.rejects(post('/docs/new?units=km'), /BAD_REQUEST/)
+})
+
+test('a Model with objects that nobody can see is not taken for an empty one', { timeout: 60_000 }, async () => {
+  const dxf = (off: boolean) => ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1015', '9', '$MEASUREMENT', '70', '0', '0', 'ENDSEC', '0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER',
+    '0', 'LAYER', '2', 'Wall', '70', '0', '62', off ? '-7' : '7', '6', 'CONTINUOUS', '0', 'ENDTAB', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES',
+    '0', 'LINE', '5', '1F', '8', 'Wall', '10', '0', '20', '0', '11', '50', '21', '10', '0', 'ENDSEC', '0', 'EOF', ''].join('\n')
+  const [hidden, shown] = await Promise.all([true, false].map(async (off) => {
+    const doc = (await (await ask('/docs?name=plan.dxf', { method: 'POST', body: dxf(off) })).json()) as Doc
+    const { inchPatterns } = await get<Properties>(`/docs/${doc.id}/properties?layout=Model`)
+    assert.equal(inchPatterns, true)
+    return get<Drawing>(`/docs/${doc.id}/drawing?layout=Model`)
+  }))
+  assert.deepEqual([hidden!.elements, hidden!.unseen, shown!.unseen], [0, true, undefined])
 })
 
 test('every drawing is deleted when the program is stopped', { timeout: 20_000, skip: process.platform === 'win32' && 'Windows has no SIGTERM' }, async () => {

@@ -121,7 +121,7 @@ export async function withTemp<T>(doc: StoredDoc, { ext, bytes, write, read }: T
   }
 }
 
-export const summary = ({ id, name, bytes }: StoredDoc): Doc => ({ id, name, bytes })
+export const summary = ({ id, name, bytes, family }: StoredDoc): Doc => ({ id, name, bytes, ...(family.isNew && { isNew: true }) })
 
 export const addUpload = (name: string, bytes: number, data: AsyncIterable<Uint8Array>) => createDoc(name, { bytes }, (file) => writeFile(file, data))
 

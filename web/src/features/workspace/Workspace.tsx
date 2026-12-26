@@ -6,7 +6,7 @@ import type { Box, Entity, ExportKind, HatchPattern, Settings } from '../../../s
 import { inInches, type NewUnits } from '../../../shared/blankSheet'
 import type { Messages } from '../../i18n/en'
 import { useI18n } from '../../i18n/useI18n'
-import { api, errorText } from '../../lib/api'
+import { api, ApiError, errorText } from '../../lib/api'
 import { boxAround, boxSize } from '../../../shared/box'
 import { shortName, type CommandId } from '../../lib/commands'
 import { aciColor, softenColor } from '../../lib/colors'
@@ -117,6 +117,8 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
   const instances = useQuery({ ...queries.instances(sheet.detailsId, layout, block ?? ''), enabled: ready && block !== null })
   const picking = usePicking({ docId: sheet.shownDoc.id, sheet: layout, hidden: layers.hidden, onFocus: setFocus, notify })
   const editing = useEditing({ edits, settling: sheet.settling, notify })
+  /** What goes on a layer must be visible there. */
+  const showLayer = (name: string) => layers.hidden.has(name) && layers.toggle(name)
 
   const clearSelection = useCallback(() => setFocus((now) => (now?.kind === 'entities' ? null : now)), [setFocus])
   const { lines, gone, finder, added } = useLines({
@@ -136,7 +138,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     if (why) notify(why, { bad: true })
     return why === null
   }
-  const textHeight = usualHeight(sheet.info?.texts ?? [], sheet.drawing ? boxSize(sheet.drawing.bbox) : 0, newLook.dimStyle.height)
+  const textHeight = usualHeight(sheet.info?.texts ?? [], sheet.drawing ? boxSize(sheet.drawing.bbox) : 0, newLook.dimStyle.height, doc.isNew)
   /** Also forgets a click that is still being looked up, so nothing gets selected once the command is over. */
   const dropSelection = () => {
     picking.forget()
@@ -153,11 +155,14 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
       if (edit.action.op !== 'copy') dropSelection()
     },
     onProblem: (problem) => notify(t.errors[problem], { bad: true }),
-    onDraw: (shapes) => editing.change({ action: { op: 'add', layer: layer.name, ...newLook.own, shapes } }, NONE),
+    onDraw: (shapes) => {
+      showLayer(layer.name)
+      editing.change({ action: { op: 'add', layer: layer.name, ...newLook.own, shapes } }, NONE)
+    },
     textHeight,
     dimStyle: newLook.dimStyle,
-    // The CLI scales a pattern in such a drawing by itself (`pattern` in properties.rs).
-    patternUnit: inInches(sheet.units) ? 25.4 : 1,
+    // The CLI scales a pattern in such a drawing by itself (`set_hatch_pattern` in properties.rs).
+    patternUnit: (properties.inchPatterns ?? inInches(sheet.units)) ? 25.4 : 1,
     onClear: clearSelection,
     onDrop: dropSelection,
     onZoom: (to) => {
@@ -221,8 +226,6 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     rewritten.current = []
   })
   useEffect(() => refreshFrames(), [sheet.detailsId])
-  /** What goes on a layer must be visible there. */
-  const showLayer = (name: string) => layers.hidden.has(name) && layers.toggle(name)
   const change = (settings: Settings) => {
     const targets = properties.changedBy(settings)
     if (targets.length === 0) return
@@ -429,7 +432,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
               onLayer={layers.showOnly}
             />
           )}
-          exportMenu={<ExportMenu edited={edits.edited} notes={notes.written.length} saving={save.isPending} onExport={exportFile} />}
+          exportMenu={<ExportMenu edited={edits.edited} isNew={doc.isNew} notes={notes.written.length} saving={save.isPending} onExport={exportFile} />}
           onOpen={actions.onOpen}
           onNew={actions.onNew}
           onSheet={changeSheet}
@@ -524,8 +527,11 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
                 <div className="grid size-full place-items-center bg-canvas">
                   {!sheet.error ? (
                     <Working title={t.viewer.drawingSheet} />
-                  ) : edits.canUndo ? (
-                    // For example, everything was erased.
+                  ) : layout !== 'Model' && sheet.error instanceof ApiError && sheet.error.code === 'EMPTY_DRAWING' ? (
+                    // A new drawing has a sheet like this, and trying again would not fill it.
+                    <Problem error={sheet.error} action={t.viewer.toModel} onRetry={() => changeSheet('Model')} />
+                  ) : edits.canUndo && layout === 'Model' ? (
+                    // The last change may be the reason. On another sheet, nobody would see what Undo takes back.
                     <Problem error={sheet.error} action={t.commands.undo} onRetry={commands.undo} />
                   ) : (
                     <Problem error={sheet.error} onRetry={sheet.retry} />
@@ -578,6 +584,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
               </div>
               {/* The gaps let the pointer through to the drawing. */}
               <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-center gap-2 [&_.floating]:pointer-events-auto">
+                {sheet.drawing?.unseen && <p role="status" className="floating rise max-w-lg rounded-[10px] px-3 py-2 text-xs text-ink">{t.viewer.unseen}</p>}
                 {toast}
                 <div className="flex w-full flex-wrap items-end justify-between gap-2 @min-[52rem]:grid @min-[52rem]:grid-cols-[1fr_auto_1fr]">
                   <div className="flex justify-start">

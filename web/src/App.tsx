@@ -155,6 +155,7 @@ export default function App() {
       {waiting && doc && (
         <UnsavedDialog
           fileName={doc.name}
+          isNew={doc.isNew}
           saving={saveFirst.isPending}
           onSave={() => saveFirst.mutate()}
           onDiscard={openWaiting}

@@ -5,6 +5,7 @@ import { readOutput } from '../documents/files.ts'
 import { withTemp, type StoredDoc } from '../documents/store.ts'
 import { pictureBox } from './frame.ts'
 import { sceneOf } from './scene.ts'
+import { hasUnseen } from './unseen.ts'
 
 const isBox = (value: unknown): value is Box =>
   Array.isArray(value) && value.length === 4 && value.every(Number.isFinite)
@@ -29,7 +30,8 @@ export async function renderDrawing(doc: StoredDoc, sheetArgs: string[], theme: 
     return await renderObjects(doc, sheetArgs, theme, signal)
   } catch (error) {
     if (!(error instanceof CliError) || error.code !== 'EMPTY_DRAWING' || !sheetArgs.includes(`--layout=${MODEL}`)) throw error
-    return blankDrawing((await sceneOf(doc, sheetArgs, signal)).units as Parameters<typeof blankBox>[0])
+    const [{ units }, unseen] = await Promise.all([sceneOf(doc, sheetArgs, signal), hasUnseen(doc, signal)])
+    return { ...blankDrawing(units as Parameters<typeof blankBox>[0]), ...(unseen && { unseen }) }
   }
 }
 

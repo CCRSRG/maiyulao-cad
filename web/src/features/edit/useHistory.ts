@@ -1,9 +1,9 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { leaves } from '../../../shared/matrix'
-import type { EditAction, EditRequest } from '../../../shared/types'
-import { api } from '../../lib/api'
-import type { Doc } from '../../lib/types'
-import { canRedo, canUndo, currentOf, isUnsaved, markSaved, pushVersion, startHistory, step, type History, type Version } from './history'
+import { leaves } from '../../../shared/matrix.ts'
+import type { EditAction, EditRequest } from '../../../shared/types.ts'
+import { api } from '../../lib/api.ts'
+import type { Doc } from '../../lib/types.ts'
+import { canRedo, canUndo, currentOf, isUnsaved, markSaved, pushVersion, startHistory, step, type History, type Version } from './history.ts'
 
 const forget = (docs: Doc[]) => docs.forEach((doc) => api.forget(doc.id))
 
@@ -26,7 +26,10 @@ export function useHistory() {
     latest.current = next
     setHistory(next)
   }
-  const unsaved = history !== null && isUnsaved(history)
+  /** The changes of this drawing that are still on their way. */
+  const coming = useRef({ count: 0, last: Promise.resolve() })
+  const [changes, setChanges] = useState(0)
+  const unsaved = history !== null && (changes > 0 || isUnsaved(history))
 
   useEffect(() => {
     if (!unsaved) return
@@ -50,22 +53,42 @@ export function useHistory() {
     doc: history && currentOf(history),
     unsaved,
     /** True when the drawing on screen is not the file that was opened. */
-    edited: history !== null && currentOf(history).id !== history.root,
+    edited: history !== null && (changes > 0 || currentOf(history).id !== history.root),
     canUndo: history !== null && canUndo(history),
     canRedo: history !== null && canRedo(history),
     undo: () => move(-1),
     redo: () => move(1),
     open: (doc: Doc) => {
       if (latest.current) forget(latest.current.versions)
+      coming.current = { count: 0, last: Promise.resolve() }
+      setChanges(0)
       change(startHistory(doc))
     },
-    /** Changes the newest version and returns the handles the CLI left alone. */
-    apply: async (request: EditRequest) => {
-      const start = latest.current!
-      const { doc, skipped } = await api.edit(currentOf(start).id, request)
-      if (latest.current!.root !== start.root) {
+    /** A change that begins now or later. Until it is over, the drawing has something to save. */
+    expect: (work: Promise<unknown>) => {
+      const mine = coming.current
+      const count = (by: number) => {
+        mine.count += by
+        if (mine === coming.current) setChanges(mine.count)
+      }
+      count(1)
+      const done = () => count(-1)
+      mine.last = work.then(done, done)
+    },
+    /** Changes the newest version and returns the handles the CLI left alone. Null when the drawing with this `root` is not open any more. */
+    apply: async (request: EditRequest, root: string) => {
+      const isClosed = () => latest.current!.root !== root
+      if (isClosed()) return null
+      const answer = await api.edit(currentOf(latest.current!).id, request).catch((error: unknown) => {
+        // Nobody waits for it, and its drawing is gone.
+        if (isClosed()) return null
+        throw error
+      })
+      if (!answer) return null
+      const { doc, skipped } = answer
+      if (isClosed()) {
         forget([doc])
-        return []
+        return null
       }
       const { action, targets } = request
       const left = new Set(skipped)
@@ -77,6 +100,8 @@ export function useHistory() {
     },
     /** Saves the drawing on screen as a new file, and returns its name. */
     save: async () => {
+      // They come one after another, so the last one is the end of all.
+      await coming.current.last
       const { id } = currentOf(latest.current!)
       const name = await api.export(id, { kind: 'drawing', layout: 'Model', notes: [], includeAudit: false })
       change(markSaved(latest.current!, id))
