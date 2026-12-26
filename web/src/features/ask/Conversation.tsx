@@ -55,7 +55,7 @@ function Exchange({ message, question: ref, onAgain }: { message: Message; quest
   const time = resetsAt && new Date(resetsAt).toLocaleString(language, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
   return (
     <div className="flex flex-col gap-2">
-      <p ref={ref} className="ml-6 self-end rounded-lg bg-track px-2.5 py-1.5 break-words whitespace-pre-wrap text-ink">{question}</p>
+      <p ref={ref} className="ml-6 self-end rounded-lg bg-track px-2.5 py-1.5 wrap-anywhere whitespace-pre-wrap text-ink">{question}</p>
       {parts.map((part, i) => (part.type === 'text' ? <Answer key={i} text={part.text} /> : <StepRow key={i} {...part} running={state === 'running' && part.state === 'running'} />))}
       {state === 'running' && (!last || (last.type === 'step' && last.state !== 'running')) && (
         <p role="status" className="flex animate-pulse items-center gap-2 text-xs text-muted motion-reduce:animate-none">
