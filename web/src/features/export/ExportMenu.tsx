@@ -26,6 +26,7 @@ export function ExportMenu({ edited, notes, saving, onExport }: {
   const why = notes > 0 ? words.withNotes(notes) : words.needsNote
   const copies: Item[] = [
     { kind: 'drawing', name: words.edited, detail: edited ? words.editedDetail : words.notEdited, disabled: !edited },
+    { kind: 'dxf', name: words.asDxf, detail: words.asDxfDetail },
     { kind: 'notes-dwg', name: words.dwg, detail: why, disabled: notes === 0 },
     { kind: 'notes-dxf', name: words.dxf, detail: why, disabled: notes === 0 },
   ]

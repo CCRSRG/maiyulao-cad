@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { SlidersHorizontalIcon } from 'lucide-react'
 import type { Box, Entity, ExportKind, HatchPattern, Settings } from '../../../shared/types'
+import { inInches, type NewUnits } from '../../../shared/blankSheet'
 import type { Messages } from '../../i18n/en'
 import { useI18n } from '../../i18n/useI18n'
 import { api, errorText } from '../../lib/api'
@@ -12,14 +13,14 @@ import { aciColor, softenColor } from '../../lib/colors'
 import { changeKey } from '../../lib/format'
 import { queries } from '../../lib/queries'
 import { snapOf } from '../../lib/shapes'
-import type { AddTool, Doc, Notify, Side, Tab, Theme, Units } from '../../lib/types'
+import type { AddTool, Doc, Notify, Side, Tab, Theme } from '../../lib/types'
 import { IconButton } from '../../ui/Buttons'
 import { Segments } from '../../ui/Segments'
 import { Problem, Working } from '../../ui/Status'
 import { CheckPanel } from '../check/CheckPanel'
 import { CommandLine } from '../commands/CommandLine'
 import { OPTION_KEYS } from '../commands/options'
-import { usualHeight } from '../commands/textHeight'
+import { isTiny, usualHeight } from '../commands/textHeight'
 import { useCommand } from '../commands/useCommand'
 import { useCommandLine } from '../commands/useCommandLine'
 import { ComparePanel } from '../compare/ComparePanel'
@@ -31,6 +32,7 @@ import { InfoPanel } from '../info/InfoPanel'
 import { LayerMenu } from '../layers/LayerMenu'
 import { LayersPanel } from '../layers/LayersPanel'
 import { useCurrentLayer } from '../layers/useCurrentLayer'
+import { withEmpty } from '../layers/withEmpty'
 import { BlockTexts } from '../properties/BlockTexts'
 import { BY_LAYER, shared, type Look } from '../properties/look'
 import { NewLookCard } from '../properties/NewLookCard'
@@ -69,15 +71,12 @@ type Props = {
   toast: ReactNode
   onTheme: () => void
   onOpen: () => void
+  onNew: (units: NewUnits) => void
   onOpenBefore: () => void
   onClearBefore: () => void
 }
 
 const NONE: Entity[] = []
-/** Text this many times smaller than the other text in a drawing is hard to see. */
-const MUCH_SMALLER = 4
-/** The CLI takes such a drawing for one in inches when it scales a pattern (`pattern` in properties.rs). */
-const inInches = (units?: Units) => units?.name === 'inches' || units?.name === 'feet'
 const isWide = () => window.matchMedia('(min-width: 1024px)').matches
 
 /** Without the last digits, which are only rounding. */
@@ -105,8 +104,9 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
 
   const shownSide = tab === 'compare' && before ? side : 'after'
   const sheet = useSheet({ doc, before, theme, showBefore: shownSide === 'before' })
-  const layers = useLayerVisibility(sheet.layers)
   const layer = useCurrentLayer(edits.history?.root ?? doc.id)
+  const allLayers = useMemo(() => withEmpty(sheet.layers, layer.choices), [sheet.layers, layer.choices])
+  const layers = useLayerVisibility(allLayers)
   const paint = (name: string) => aciColor(layer.colorOf(name), theme)
   const notes = useNotes()
   const layout = sheet.sheet ?? ''
@@ -118,7 +118,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
   const picking = usePicking({ docId: sheet.shownDoc.id, sheet: layout, hidden: layers.hidden, onFocus: setFocus, notify })
   const editing = useEditing({ edits, settling: sheet.settling, notify })
 
-  const clearSelection = useCallback(() => setFocus((now) => (now?.kind === 'entities' ? null : now)), [])
+  const clearSelection = useCallback(() => setFocus((now) => (now?.kind === 'entities' ? null : now)), [setFocus])
   const { lines, gone, finder, added } = useLines({
     known: sheet.snap.data, before: shownSide === 'before' ? sheet.snapId : null, history: edits.history, pending: editing.pending, hidden: layers.hidden,
   })
@@ -136,7 +136,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     if (why) notify(why, { bad: true })
     return why === null
   }
-  const textHeight = usualHeight(sheet.info?.texts ?? [], sheet.drawing ? boxSize(sheet.drawing.bbox) : 0)
+  const textHeight = usualHeight(sheet.info?.texts ?? [], sheet.drawing ? boxSize(sheet.drawing.bbox) : 0, newLook.dimStyle.height)
   /** Also forgets a click that is still being looked up, so nothing gets selected once the command is over. */
   const dropSelection = () => {
     picking.forget()
@@ -156,6 +156,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     onDraw: (shapes) => editing.change({ action: { op: 'add', layer: layer.name, ...newLook.own, shapes } }, NONE),
     textHeight,
     dimStyle: newLook.dimStyle,
+    // The CLI scales a pattern in such a drawing by itself (`pattern` in properties.rs).
     patternUnit: inInches(sheet.units) ? 25.4 : 1,
     onClear: clearSelection,
     onDrop: dropSelection,
@@ -268,7 +269,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     start(tool)()
     const { name, height } = newLook.dimStyle
     // Many drawings only have a style for paper size, and the CLI cannot make a new one yet.
-    if (editable && height * MUCH_SMALLER < textHeight) notify(t.edit.smallSize(name, numberText(height)))
+    if (editable && isTiny(height, textHeight)) notify(t.edit.smallSize(name, numberText(height)))
   }
   const commands: Record<CommandId, () => void> = {
     line: start('line'),
@@ -310,6 +311,8 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     redo: () => travel(editing.redo),
     save: () => (edits.edited ? exportFile('drawing') : notify(t.edit.nothingToSave)),
     open: actions.onOpen,
+    // Without a question, so in the unit that the person works in now.
+    newDrawing: () => actions.onNew(inInches(sheet.units) ? 'in' : 'mm'),
     grid: () => aids.toggle('grid'),
     gridSnap: () => aids.toggle('gridSnap'),
     ortho: () => aids.toggle('ortho'),
@@ -387,7 +390,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     <div className="relative flex h-full bg-shell">
       <Sidebar open={layersOpen} onCollapse={() => setLayersOpen(false)}>
         <LayersPanel
-          layers={sheet.layers}
+          layers={allLayers}
           paint={paint}
           hidden={layers.hidden}
           onToggle={layers.toggle}
@@ -413,7 +416,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
             <SearchBox
               docId={sheet.detailsId}
               layout={layout}
-              layers={sheet.layers}
+              layers={allLayers}
               blocks={sheet.blocks}
               onText={(hit) => {
                 void picking.pickHandles([hit.insert_handle_path?.[0] ?? hit.handle_hex])
@@ -428,6 +431,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
           )}
           exportMenu={<ExportMenu edited={edits.edited} notes={notes.written.length} saving={save.isPending} onExport={exportFile} />}
           onOpen={actions.onOpen}
+          onNew={actions.onNew}
           onSheet={changeSheet}
           onTheme={actions.onTheme}
           onHelp={() => setHelpOpen(true)}

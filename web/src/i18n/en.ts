@@ -13,6 +13,10 @@ export const en = {
     tagline: 'Open, measure and check CAD drawings',
     drop: 'Drop a drawing here',
     choose: 'or click to choose a DWG or DXF file',
+    new: 'New drawing',
+    newIn: { mm: 'Millimeters', in: 'Feet and inches' },
+    /** The part of the empty sheet that is on screen at first. */
+    newSize: { mm: '20 × 12 m', in: '60 × 40 ft' },
     samples: 'Or try a sample',
     private: 'Files stay on this computer. Nothing is uploaded.',
     reading: 'Reading the drawing',
@@ -36,7 +40,7 @@ export const en = {
     unknown: 'units',
   },
   header: {
-    openAnother: (file: string) => `${file}. Open another drawing`,
+    file: (file: string) => `${file}. Open or start a drawing`,
     sheet: 'Sheet',
     /** The drawing space that every file has. Other sheets keep the name from the file. */
     model: 'Model',
@@ -117,6 +121,7 @@ export const en = {
     note: 'Add a note',
     save: 'Save as a new file',
     open: 'Open a drawing',
+    newDrawing: 'New drawing',
     grid: 'Grid',
     gridSnap: 'Snap to grid',
     ortho: 'Ortho',
@@ -492,6 +497,8 @@ export const en = {
     notEdited: 'Nothing has changed yet',
     withNotes: (n: number) => `Includes your ${n === 1 ? 'note' : `${n} notes`}`,
     needsNote: 'Add a note first',
+    asDxf: 'DXF file',
+    asDxfDetail: 'For other CAD programs',
     pdf: 'PDF',
     pdfDetail: 'This sheet, with sharp lines',
     pdfAll: 'PDF of every sheet',

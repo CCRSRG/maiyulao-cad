@@ -52,7 +52,7 @@ const open = async (sample: string) => (await (await post(`/samples?name=${sampl
 
 const line = { type: 'line', from: [10, 10], to: [60, 10] }
 const FILES = {
-  pdf: '%PDF', 'pdf-all': '%PDF', svg: '<?xml', png: '\u0089PNG', 'csv-blocks': '', 'csv-layers': '', 'notes-dwg': 'AC10', 'notes-dxf': '  0', drawing: 'AC10',
+  pdf: '%PDF', 'pdf-all': '%PDF', svg: '<?xml', png: '\u0089PNG', 'csv-blocks': '', 'csv-layers': '', 'notes-dwg': 'AC10', 'notes-dxf': '  0', drawing: 'AC10', dxf: '  0',
 }
 
 test('a drawing is read, changed, compared and saved', { timeout: 90_000 }, async () => {
@@ -138,6 +138,37 @@ test('a text with several lines is still there after saving and opening again', 
   assert.equal(entities[0]!.text, value.replace('\n\n', '\n'))
   const { own } = await get<Properties>(`/docs/${again.id}/properties`)
   assert.equal(own[entities[0]!.handle_hex]?.text, value)
+})
+
+test('a new drawing is an empty sheet that can be drawn on, emptied again and saved', { timeout: 90_000 }, async () => {
+  await Promise.all([['mm', 'Millimeters', [0, 0, 20_000, 12_000], 250], ['in', 'Inches', [0, 0, 720, 480], 9]].map(async ([units, name, box, height]) => {
+    const doc = (await (await post(`/docs/new?units=${units}`)).json()) as Doc
+    assert.equal(doc.name, 'Drawing1.dwg')
+    const about = <T>(id: string, what: string) => get<T>(`/docs/${id}/${what}?layout=Model`)
+    // Nothing asks for the empty sheet in a special way, so every panel has to work with it.
+    const [picture, measure, table, { dimStyle, dimStyles }] = await Promise.all([
+      about<Drawing>(doc.id, 'drawing'), about<{ units: { name: string }; total_visible_entities: number }>(doc.id, 'measure'),
+      about<LayerInfo[]>(doc.id, 'layer-table'), about<Properties>(doc.id, 'properties'),
+      ...['inspect', 'layers', 'rooms', 'audit', 'snap'].map((what) => about(doc.id, what)),
+    ])
+    assert.deepEqual([picture.bbox, picture.elements, measure.units.name, measure.total_visible_entities], [box, 0, name, 0])
+    assert.deepEqual(table.map((layer) => layer.name), ['0', 'Wall', 'Door', 'Window', 'Furniture', 'Dimension', 'Text'])
+    assert.equal(dimStyles.find((style) => style.name === dimStyle)?.height, height)
+
+    const drawn = ((await (await post(`/docs/${doc.id}/edit`, { action: { op: 'add', layer: 'Wall', shapes: [line] }, targets: [] })).json()) as EditResult).doc
+    assert.equal((await about<Drawing>(drawn.id, 'drawing')).elements, 1)
+    const { entities } = await get<{ entities: Entity[] }>(`/docs/${drawn.id}/at?layout=Model&bbox=9,9,61,11`)
+    const targets = entities.map(({ handle_hex, etype }) => ({ handle_hex, etype }))
+    const emptied = ((await (await post(`/docs/${drawn.id}/edit`, { action: { op: 'delete' }, targets })).json()) as EditResult).doc
+    assert.deepEqual((await about<Drawing>(emptied.id, 'drawing')).bbox, box)
+
+    const save = async (kind: string) => post(`/docs/${drawn.id}/export`, { kind, layout: 'Model', notes: [], includeAudit: false })
+    const [dwg, dxf] = await Promise.all([save('drawing'), save('dxf')])
+    assert.match(dwg.headers.get('content-disposition')!, /Drawing1\.dwg/)
+    const text = await dxf.text()
+    assert.ok(text.includes('AcDbLine') && !text.includes('AI_REVIEW_NOTES'))
+  }))
+  await assert.rejects(post('/docs/new?units=km'), /BAD_REQUEST/)
 })
 
 test('every drawing is deleted when the program is stopped', { timeout: 20_000, skip: process.platform === 'win32' && 'Windows has no SIGTERM' }, async () => {

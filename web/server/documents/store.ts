@@ -20,11 +20,11 @@ const MAX_WARM = 4
 /** One version of a drawing on disk. An edit makes a new one and never changes this one. */
 export type StoredDoc = Doc & { file: string; dir: string; jobs: Jobs; family: Family; room: Room }
 /** All versions of one open drawing share this, so a page that still works keeps its undo steps too. */
-type Family = { lastUsed: number }
+type Family = { lastUsed: number; /** It was started here, so there is no file that it came from. */ isNew: boolean }
 /** What one file or folder may use on the disk. */
 type Room = { bytes: number }
 /** `bytes` is about how big the file will be. A new version belongs to the family of the one it comes from. */
-type Plan = { bytes: number; family?: Family }
+type Plan = { bytes: number; family?: Family; isNew?: boolean }
 
 /** The drawing used last is at the end. */
 const docs = new Map<string, StoredDoc>()
@@ -89,7 +89,7 @@ export async function createDoc(name: string, plan: Plan, write: (file: string) 
       await mkdir(dir)
       await write(file)
     })
-    const family = plan.family ?? { lastUsed: Date.now() }
+    const family = plan.family ?? { lastUsed: Date.now(), isNew: plan.isNew ?? false }
     const doc: StoredDoc = { id, name: path.basename(name), bytes: room.bytes, file, dir, jobs: newJobs(), family, room }
     docs.set(id, doc)
     return doc

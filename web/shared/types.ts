@@ -10,7 +10,7 @@ export type NoteText = Point & { message: string }
 /** Far more than a person writes on one drawing. */
 export const MAX_NOTES = 1000
 
-export const EXPORT_KINDS = ['drawing', 'pdf', 'pdf-all', 'svg', 'png', 'csv-blocks', 'csv-layers', 'notes-dwg', 'notes-dxf'] as const
+export const EXPORT_KINDS = ['drawing', 'dxf', 'pdf', 'pdf-all', 'svg', 'png', 'csv-blocks', 'csv-layers', 'notes-dwg', 'notes-dxf'] as const
 export type ExportKind = (typeof EXPORT_KINDS)[number]
 
 export type Drawing = {
