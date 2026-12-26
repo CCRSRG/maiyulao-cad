@@ -11,7 +11,7 @@ const { createRoot } = await import('react-dom/client')
 const { useChat } = await import('./useChat.ts')
 
 type Options = Parameters<typeof useChat>[0]
-type Call = { url: string; body: Record<string, unknown>; signal?: AbortSignal; send: (...events: ChatEvent[]) => Promise<void>; close: () => Promise<void> }
+type Call = { url: string; body: Record<string, unknown>; signal?: AbortSignal; send: (...events: ChatEvent[]) => Promise<void>; close: () => Promise<void>; /** Without waiting until React has done everything. */ sendLater: (event: ChatEvent) => Promise<void> }
 
 const calls: Call[] = []
 globalThis.fetch = (async (url: string, init: RequestInit) => {
@@ -33,6 +33,10 @@ globalThis.fetch = (async (url: string, init: RequestInit) => {
       stream.enqueue(bytes.slice(9))
     }),
     close: () => step(() => stream.close()),
+    sendLater: async (event) => {
+      stream.enqueue(new TextEncoder().encode(`${JSON.stringify(event)}\n`))
+      await new Promise((resolve) => setImmediate(resolve))
+    },
   })
   return new Response(url.includes('/ask') ? body : '{}')
 }) as typeof fetch
@@ -177,4 +181,20 @@ test('leaving the page ends the chat, also when the browser keeps the page for t
   await act(async () => void window.dispatchEvent(new window.PageTransitionEvent('pagehide', { persisted: true })))
   assert.ok(asks()[0]!.signal!.aborted)
   assert.deepEqual([now.chat.messages[0]!.state, others()], ['stopped', ['DELETE /api/chats/ID']])
+})
+
+test('an answer that ends just after its last news is not asked for again', async () => {
+  const { now, draw, ready } = open()
+  await ready
+  await act(async () => now.chat.send('Draw a room'))
+  // As in a browser: the page is drawn in its own time, and what a render has to do later can come after the end.
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false })
+  const { sendLater } = asks()[0]!
+  for (let i = 1; i <= 40; i++) await sendLater({ type: 'step', step: { id: i, tool: 'look' } })
+  await sendLater({ type: 'end' })
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  await draw()
+  assert.equal(now.chat.messages[0]?.state, 'done')
+  assert.equal(asks().length, 1)
 })

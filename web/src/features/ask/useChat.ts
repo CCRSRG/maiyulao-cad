@@ -50,6 +50,8 @@ export function useChat({ about, model, effort, search, changing, shown }: Optio
   const [messages, setMessages] = useState<Message[]>([])
   /** The answer that is being made. Without one, a running message still waits for its turn. */
   const answer = useRef<AbortController | null>(null)
+  /** The last question that went out. React can run an effect of an older render after the answer is over, and a question goes out only once. */
+  const begun = useRef<number>(undefined)
   /** The helper knows a chat only after its first question. */
   const isKnown = useRef(false)
   const last = messages.at(-1)
@@ -58,6 +60,7 @@ export function useChat({ about, model, effort, search, changing, shown }: Optio
   const run = useEffectEvent(async ({ id, question, about: first }: Message) => {
     const stop = new AbortController()
     answer.current = stop
+    begun.current = id
     isKnown.current = true
     const change = (next: (message: Message) => Partial<Message>) =>
       setMessages((all) => all.map((message) => (message.id === id && message.state === 'running' ? { ...message, ...next(message) } : message)))
@@ -83,7 +86,7 @@ export function useChat({ about, model, effort, search, changing, shown }: Optio
     }
   })
   useEffect(() => {
-    if (last?.state === 'running' && !changing && !answer.current) void run(last)
+    if (last?.state === 'running' && !changing && !answer.current && begun.current !== last.id) void run(last)
   }, [changing, last])
 
   const send = (question: string) => {
@@ -129,10 +132,12 @@ export function useChat({ about, model, effort, search, changing, shown }: Optio
     stop,
     /** Sends the last question again, in place of the answer that failed. */
     again: () => {
+      begun.current = undefined
       setMessages((all) => all.map((message) => (message === all.at(-1) ? { ...message, parts: [], state: 'running', problem: undefined, resetsAt: undefined } : message)))
     },
     startNew: () => {
       stop()
+      begun.current = undefined
       setMessages([])
       setChat(crypto.randomUUID())
     },
