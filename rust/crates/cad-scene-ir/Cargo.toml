@@ -16,7 +16,6 @@ test-probes = []
 
 [dependencies]
 acadrust = { workspace = true }
-cad-enablers = { path = "../cad-enablers" }
 cad-kernel = { path = "../cad-kernel" }
 cad-plugin-api = { path = "../cad-plugin-api" }
 cad-runtime = { path = "../cad-runtime" }

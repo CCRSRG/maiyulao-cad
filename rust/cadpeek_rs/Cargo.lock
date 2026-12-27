@@ -393,7 +393,6 @@ name = "cad-scene-ir"
 version = "13.0.0"
 dependencies = [
  "acadrust",
- "cad-enablers",
  "cad-kernel",
  "cad-plugin-api",
  "cad-runtime",

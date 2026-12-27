@@ -2299,8 +2299,8 @@ impl<'a> RichBuildCtx<'a> {
         e: &EntityType,
         ctx: &CustomEmitCtx,
     ) -> (bool, bool) {
-        use crate::protocol::decode_single_tarch_dxf_entity_scaled;
-        let Some(dec) = decode_single_tarch_dxf_entity_scaled(e, self.doc.header.dim_scale) else {
+        use crate::protocol::decode_single_custom_dxf_entity_scaled;
+        let Some(dec) = decode_single_custom_dxf_entity_scaled(e, self.doc.header.dim_scale) else {
             return (false, false);
         };
         let renderable = dec.renderable(self.doc.header.dim_scale, self.is_paper_space);
@@ -2313,7 +2313,7 @@ impl<'a> RichBuildCtx<'a> {
                 return res;
             }
         }
-        if matches!(dec.kind, crate::protocol::TarchEntityKind::Text) {
+        if matches!(dec.kind, crate::protocol::CustomEntityKind::Text) {
             return self.emit_custom_text_fallback(e, &dec, ctx);
         }
         if self.text_only || ctx.skip_strokes {
@@ -2335,7 +2335,7 @@ impl<'a> RichBuildCtx<'a> {
 
     fn emit_renderable_tarch(
         &mut self,
-        dec: &crate::protocol::TarchDecodedEntity,
+        dec: &crate::protocol::DecodedCustomEntity,
         renderable: crate::protocol::DecodedCustomRenderable,
         ctx: &CustomEmitCtx,
     ) -> (bool, bool) {
@@ -2380,8 +2380,8 @@ impl<'a> RichBuildCtx<'a> {
         }
         if !ctx.skip_texts {
             let is_dim = dec.dimension_chain().is_some()
-                || matches!(dec.kind, crate::protocol::TarchEntityKind::Dimension);
-            let is_text_kind = matches!(dec.kind, crate::protocol::TarchEntityKind::Text);
+                || matches!(dec.kind, crate::protocol::CustomEntityKind::Dimension);
+            let is_text_kind = matches!(dec.kind, crate::protocol::CustomEntityKind::Text);
             let multi_grp = if is_text_kind && renderable.texts.len() > 1 {
                 self.next_label_group = self.next_label_group.wrapping_add(1);
                 Some(self.next_label_group)
@@ -2486,7 +2486,7 @@ impl<'a> RichBuildCtx<'a> {
     fn emit_custom_text_fallback(
         &mut self,
         e: &EntityType,
-        dec: &crate::protocol::TarchDecodedEntity,
+        dec: &crate::protocol::DecodedCustomEntity,
         ctx: &CustomEmitCtx,
     ) -> (bool, bool) {
         let mut emitted_texts = false;
@@ -2582,7 +2582,7 @@ impl<'a> RichBuildCtx<'a> {
 
     fn emit_custom_dim_chain(
         &mut self,
-        dec: &crate::protocol::TarchDecodedEntity,
+        dec: &crate::protocol::DecodedCustomEntity,
         chain: &crate::protocol::DimensionChainGeometry,
         ctx: &CustomEmitCtx,
     ) -> (bool, bool) {
@@ -2660,7 +2660,7 @@ impl<'a> RichBuildCtx<'a> {
 
     fn emit_custom_outline(
         &mut self,
-        dec: &crate::protocol::TarchDecodedEntity,
+        dec: &crate::protocol::DecodedCustomEntity,
         mat: &SceneMat2D,
         style_id: StyleId,
         clip_id: Option<u32>,
@@ -6695,7 +6695,8 @@ pub fn build_rich_scene_ir(
 mod tests {
     use super::*;
     use crate::protocol::{
-        CustomStroke, CustomTextSpan, DecodedCustomRenderable, TarchDecodedEntity, TarchEntityKind,
+        CustomEntityKind, CustomStroke, CustomTextSpan, DecodedCustomEntity,
+        DecodedCustomRenderable,
     };
 
     #[test]
@@ -6830,10 +6831,10 @@ mod tests {
     fn dimension_chain_180_deg_text_emits_upright() {
         let doc = CadDocument::new();
         let mut ctx = test_context(&doc);
-        let dec = TarchDecodedEntity {
+        let dec = DecodedCustomEntity {
             handle: "2B".to_string(),
             dxf_class: "TCH_DIMENSION2".to_string(),
-            kind: TarchEntityKind::Dimension,
+            kind: CustomEntityKind::Dimension,
             layer: "0".to_string(),
             has_proxy_graphics: false,
             decoded_from: "test",

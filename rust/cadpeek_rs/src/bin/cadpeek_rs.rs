@@ -12,7 +12,7 @@
 #[path = "cadpeek_rs/measure_cache.rs"]
 mod measure_cache;
 
-use _rust_core::domains::attach_axis_locations_to_json_with_pack;
+use _rust_core::plugin_host::attach_axis_locations_to_json_with_pack;
 use _rust_core::elicitation_eval::{
     self, ContextEnvelope, EnvelopeFinalizeOpts, SceneSummarySignals,
 };
@@ -3501,41 +3501,7 @@ fn run(cli: Cli, raw_args: &[String], eval_failed: &mut bool) -> Result<(), CadE
             } else if rooms {
                 let body = request.rooms(bb)?;
                 persist()?;
-                println!(
-                    "Rooms Layout: {} | count={} | total_area_m2={:?} | wall_pairs={} | bridges={}",
-                    body.active_layout,
-                    body.rooms_count,
-                    body.rooms_total_area_m2,
-                    body.rooms_meta.wall_pairs_detected,
-                    body.rooms_meta.virtual_bridges_inserted,
-                );
-                for r in &body.rooms {
-                    println!(
-                        "  #{:2} area_m2={:<8} bridges={} name={:?} labels={:?}",
-                        r.id,
-                        r.area_m2.map(|v| format!("{v:.3}")).unwrap_or_else(|| "None".to_string()),
-                        r.virtual_bridges_used,
-                        r.name,
-                        r.labels
-                    );
-                }
-                if let Some(ref rec) = body.room_reconciliation {
-                    println!(
-                        "Schedule Reconciliation: tables={} | matched={}/{} | within_2%={} | within_5%={} | standalone_1to1={}",
-                        rec.schedule_tables_found,
-                        rec.rooms_matched,
-                        rec.scheduled_rooms_total,
-                        rec.rooms_within_2_pct,
-                        rec.rooms_within_5_pct,
-                        rec.standalone_one_to_one_matched,
-                    );
-                    for cap in &rec.capacity_checks {
-                        println!(
-                            "  Capacity [{}]: declared={} actual={} diff={} ({})",
-                            cap.room_label, cap.declared_seats, cap.actual_blocks, cap.diff, cap.status
-                        );
-                    }
-                }
+                print!("{}", body.human_summary);
             } else {
                 if loops {
                     execute_loops_cmd(&request.loops(bb), false)?;
@@ -4248,7 +4214,7 @@ fn run(cli: Cli, raw_args: &[String], eval_failed: &mut bool) -> Result<(), CadE
                                     .domain_result
                                     .extra_degraded_reasons,
                                 max_anomalies: None,
-                                item_axis_grid: item_grid.as_deref(),
+                                item_axis_grid: item_grid.as_deref().map(|v| v.as_ref()),
                                 axis_grid_summary: axis_summary,
                                 native: Some(&native),
                                 context: envelope.as_ref(),
@@ -4510,7 +4476,7 @@ fn run(cli: Cli, raw_args: &[String], eval_failed: &mut bool) -> Result<(), CadE
                 Some(pt_str) => Some(_rust_core::command_dispatch::parse_xy_str(pt_str)?),
                 None => None,
             };
-            let (grid, located, val) = _rust_core::command_dispatch::execute_axes(
+            let (summary, val) = _rust_core::command_dispatch::execute_axes(
                 _rust_core::command_dispatch::AxesRequest {
                     file: &file,
                     layout: &layout,
@@ -4525,16 +4491,7 @@ fn run(cli: Cli, raw_args: &[String], eval_failed: &mut bool) -> Result<(), CadE
             if json {
                 print_json_pretty(&val)?;
             } else {
-                println!(
-                    "Axes [{}]: {} X-axes, {} Y-axes, {} intersections",
-                    grid.layout,
-                    grid.x_axes.len(),
-                    grid.y_axes.len(),
-                    grid.intersections.len()
-                );
-                if let Some(loc) = located {
-                    println!("Located: {}", loc.description);
-                }
+                print!("{summary}");
             }
         }
         Commands::CrossCheck {
@@ -4545,7 +4502,7 @@ fn run(cli: Cli, raw_args: &[String], eval_failed: &mut bool) -> Result<(), CadE
             save_context,
             json,
         } => {
-            let (rep, val) = _rust_core::command_dispatch::execute_cross_check(
+            let (summary, val) = _rust_core::command_dispatch::execute_cross_check(
                 _rust_core::command_dispatch::CrossCheckRequest {
                     file: &file,
                     layout: &layout,
@@ -4559,21 +4516,7 @@ fn run(cli: Cli, raw_args: &[String], eval_failed: &mut bool) -> Result<(), CadE
             if json {
                 print_json_pretty(&val)?;
             } else {
-                println!(
-                    "CrossCheck [{}]: tables={} items={} match={} missing={} extra={}",
-                    rep.layout,
-                    rep.schedule_tables_found,
-                    rep.items_checked,
-                    rep.matched,
-                    rep.plan_missing,
-                    rep.plan_extra
-                );
-                for it in rep.items.iter().take(30) {
-                    println!(
-                        "  [{}] {} table={} plan={} delta={:+}",
-                        it.status, it.code, it.table_qty, it.plan_qty, it.delta
-                    );
-                }
+                print!("{summary}");
             }
         }
         Commands::OverlayCheck {
@@ -4590,7 +4533,7 @@ fn run(cli: Cli, raw_args: &[String], eval_failed: &mut bool) -> Result<(), CadE
         } => {
             let bl = parse_csv_list(&base_layer);
             let ol = parse_csv_list(&other_layer);
-            let (rep, val) = _rust_core::command_dispatch::execute_overlay_check(
+            let (summary, val) = _rust_core::command_dispatch::execute_overlay_check(
                 _rust_core::command_dispatch::OverlayCheckRequest {
                     files: &files,
                     layout: &layout,
@@ -4608,16 +4551,7 @@ fn run(cli: Cli, raw_args: &[String], eval_failed: &mut bool) -> Result<(), CadE
             if json {
                 print_json_pretty(&val)?;
             } else {
-                println!(
-                    "OverlayCheck base={} axes={}x{} clashes={}",
-                    rep.base_file, rep.base_axes[0], rep.base_axes[1], rep.total_clashes
-                );
-                for al in &rep.alignments {
-                    println!(
-                        "  Align {}: aligned={} matches={} scale={:?} rot={:?}deg rms={:?}",
-                        al.file, al.aligned, al.matched_intersections, al.scale, al.rotation_deg, al.rms_error
-                    );
-                }
+                print!("{summary}");
             }
         }
         Commands::Pmi {
@@ -4628,7 +4562,7 @@ fn run(cli: Cli, raw_args: &[String], eval_failed: &mut bool) -> Result<(), CadE
             save_context,
             json,
         } => {
-            let (rep, val) = _rust_core::command_dispatch::execute_pmi(
+            let (summary, val) = _rust_core::command_dispatch::execute_pmi(
                 _rust_core::command_dispatch::PmiRequest {
                     file: &file,
                     layout: &layout,
@@ -4642,15 +4576,7 @@ fn run(cli: Cli, raw_args: &[String], eval_failed: &mut bool) -> Result<(), CadE
             if json {
                 print_json_pretty(&val)?;
             } else {
-                println!(
-                    "PMI [{}]: GD&T={} ISO286={} Threads={} Chamfers={} Roughness={}",
-                    rep.layout,
-                    rep.gdt_count,
-                    rep.iso286_count,
-                    rep.thread_count,
-                    rep.chamfer_count,
-                    rep.roughness_count
-                );
+                print!("{summary}");
             }
         }
         Commands::Svg(args) => _rust_core::with_request_layout_snapshot(&args.common.file, &args.common.layout, || -> Result<(), CadError> {
