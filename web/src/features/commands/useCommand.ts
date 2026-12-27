@@ -18,6 +18,8 @@ type State = {
   tool: Tool
   /** True once the person has said which objects to change. */
   chosen: boolean
+  /** The first selection stays fixed while the command asks for reference objects. */
+  subjects?: Entity[]
   /** True when the objects were picked for this command, and not selected before it. They are let go when it is cancelled. */
   own: boolean
   /** Everything that a command that asks questions was told so far. */
@@ -77,10 +79,10 @@ export function useCommand(options: Options) {
   /** The last distance. DIST has ended by then, but its answer stays on the drawing until the next command or Escape. */
   const [measured, setMeasured] = useState<Measured | null>(null)
   const textHeight = settings.textHeight ?? options.textHeight
-  const context = { selection, finder, dimStyle, textHeight, patternUnit }
+  const context = { selection: state.subjects ?? selection, finder, dimStyle, textHeight, patternUnit }
 
   const script = isScript(tool) ? tool : null
-  const picking = script !== null && NEEDS_SELECTION.has(script) && !(state.chosen && selection.length > 0)
+  const picking = script !== null && NEEDS_SELECTION.has(script) && !(state.chosen && context.selection.length > 0)
   // Nothing is selected any more, such as after closing its card. The command asks again, and what is picked now is its own.
   if (picking && !state.own) setState((now) => ({ ...now, chosen: false, own: true }))
   const running = script && !picking ? run(SCRIPTS[script], answers, context, settings) : null
@@ -132,7 +134,9 @@ export function useCommand(options: Options) {
     // A command that has just started has no answers yet.
     const made = given.length > 0 ? state.made : 0
     if (following) {
-      setState({ ...IDLE, tool: next, chosen: true, own: state.own, answers: given, made })
+      const references = following.click === 'select'
+      if (references) onDrop()
+      setState({ ...IDLE, tool: next, chosen: true, own: references || state.own, answers: given, made, subjects: references ? selection : undefined })
       return
     }
     if (ending && 'problem' in ending) {
@@ -199,7 +203,7 @@ export function useCommand(options: Options) {
     offer: canContinue ? 'lastPoint' : tool === 'zoom' ? 'extents' : (drawOffer ?? offerOf(question?.offer)),
     options: draft ? drawOptions : tool === 'zoom' ? ZOOM_OPTIONS : [...(question?.options ?? []), ...(question?.round && state.made > 0 ? ['undo' as const] : [])],
     /** True when Enter ends this part of the command, so the page can offer a button for it. */
-    canFinish: picking ? selection.length > 0 : step === 'next' || question?.round === true,
+    canFinish: picking || state.subjects ? selection.length > 0 : step === 'next' || question?.round === true,
     /** What the drawing command has finished so far. */
     shapes: draft ? shapesOf(draft) : question?.draws ?? NONE,
     /** What it would be with one more point. */
@@ -282,7 +286,13 @@ export function useCommand(options: Options) {
         if (!advance(next)) stop()
       } else if (tool === 'zoom') zoomTo('all')
       else if (question?.offer) answer(question.offer)
-      else if (picking && selection.length > 0) begin(script)
+      else if (state.subjects && selection.length > 0) {
+        const moved = new Set(state.subjects.map(({ handle_hex }) => handle_hex))
+        const objects = selection.filter(({ handle_hex }) => !moved.has(handle_hex))
+        if (!objects.length) onProblem('EDIT_REFERENCE')
+        else if (objects.length > MAX_TARGETS) onProblem('EDIT_TOO_MANY')
+        else answer({ kind: 'select', objects })
+      } else if (picking && selection.length > 0) begin(script)
       else stop()
     },
     undoStep,
@@ -306,7 +316,7 @@ export function useCommand(options: Options) {
         const option = optionFor(optionsOf(draft), text)
         return advance(option ? choose(draft, option) : addNumber(draft, Number(text)))
       }
-      if (picking) {
+      if (picking || state.subjects) {
         const all = optionFor(['all'], text)
         if (!all && !optionFor(['previous'], text)) return false
         if (all) options.onSelectAll()

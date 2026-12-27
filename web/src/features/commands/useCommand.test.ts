@@ -190,3 +190,37 @@ test('a leader knows when earlier lines are not in the drawing yet', () => {
   act(() => command.writing!.onLine('one'))
   assert.equal(command.writing?.earlier, true)
 })
+
+test('DRAWORDER accepts a preselection or a new selection and only offers supported options', () => {
+  act(() => select([LINE]))
+  act(() => command.start('drawOrder'))
+  assert.deepEqual(command.options, ['under', 'front', 'back'])
+  assert.equal(command.word('A'), false)
+  act(() => { assert.equal(command.word('F'), true) })
+  act(() => command.start('drawOrder'))
+  assert.equal(command.prompt, 'objects')
+  act(() => select([LINE]))
+  act(() => command.enter())
+  act(() => { assert.equal(command.word('back'), true) })
+  assert.deepEqual(edits.map((e) => e.action), [{ op: 'draw_order', to: 'front' }, { op: 'draw_order', to: 'back' }])
+})
+
+test('Under takes a second selection, never moves its references and cancels cleanly', () => {
+  const subjects = [LINE, { ...LINE, handle_hex: 'B2' }]
+  const references = [{ ...LINE, handle_hex: 'D4' }, { ...LINE, handle_hex: 'E5' }]
+  for (const cancel of [true, false]) {
+    act(() => select(subjects))
+    act(() => command.start('drawOrder'))
+    act(() => { assert.ok(command.word('U')) })
+    assert.equal(command.mode, 'select')
+    assert.equal(command.prompt, 'references')
+    assert.deepEqual(selection, [])
+    act(() => select(references))
+    assert.ok(command.canFinish)
+    act(() => cancel ? command.stop() : command.enter())
+    assert.deepEqual(selection, [])
+    assert.equal(command.tool, 'select')
+    assert.equal(edits.length, cancel ? 0 : 1)
+  }
+  assert.deepEqual(edits[0], { action: { op: 'draw_order', below: ['D4', 'E5'] }, targets: subjects })
+})

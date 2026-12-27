@@ -14,6 +14,7 @@ export const EXPORT_KINDS = ['drawing', 'pdf', 'pdf-all', 'svg', 'png', 'csv-blo
 export type ExportKind = (typeof EXPORT_KINDS)[number]
 
 export type Drawing = {
+  canOrder?: boolean
   layout: string
   width: number
   height: number
@@ -128,6 +129,8 @@ export type CurveAction =
   | { op: 'offset'; distance: number; side: 'left' | 'right' | 'inside' | 'outside' }
   | ExtendAction
   | { op: 'break'; at: Vec; to?: Vec }
+  | { op: 'draw_order'; to: 'front' | 'back' }
+  | { op: 'draw_order'; below: string[] }
   | { op: 'join'; tolerance: number }
   | { op: 'fillet'; radius: number; picks: [Vec, Vec] }
   | { op: 'chamfer'; distance: number; distance2: number; picks: [Vec, Vec] }

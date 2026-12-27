@@ -97,6 +97,35 @@ test('a drawing is read, changed, compared and saved', { timeout: 90_000 }, asyn
   assert.equal(left.length, 3, left.join(', '))
 })
 
+test('a hatch starts behind a line and DR changes the actual drawing order', { timeout: 60_000 }, async () => {
+  const doc = await open('title_block-iso.dwg')
+  const edit = async (id: string, action: object, targets: object[] = []) => (await (await post(`/docs/${id}/edit`, { action, targets })).json()) as EditResult
+  const order = async (id: string) => {
+    const { svg } = await get<Drawing>(`/docs/${id}/drawing?layout=Model&theme=light`)
+    return svg.match(/#ff0000|#0000ff/g)
+  }
+  const blue = '#0000ff'
+  const red = '#ff0000'
+  const stroke = { type: 'line', from: [1000, 50], to: [1100, 50] }
+  const fill = { type: 'hatch', points: [[1000, 0], [1100, 0], [1100, 100], [1000, 100]], bulges: [0, 0, 0, 0], holes: [], hole_bulges: [], pattern: 'SOLID' }
+  const first = await edit(doc.id, { op: 'add', layer: '0', color: 5, shapes: [stroke] })
+  const made = await edit(first.doc.id, { op: 'add', layer: '0', color: 1, shapes: [fill] })
+  assert.deepEqual(await order(made.doc.id), [red, blue])
+  const { entities } = await get<{ entities: Entity[] }>(`/docs/${made.doc.id}/at?layout=Model&bbox=990,-10,1110,110&many=1`)
+  const hatch = entities.find(({ etype }) => etype === 'HATCH')!
+  const line = entities.find(({ etype }) => etype === 'LINE')!
+  // A no-op must leave Undo pointing at the hatch itself.
+  await assert.rejects(edit(made.doc.id, { op: 'draw_order', to: 'back' }, [hatch]), /EDIT_SAME_ORDER/)
+  const front = await edit(made.doc.id, { op: 'draw_order', to: 'front' }, [hatch])
+  assert.deepEqual(await order(front.doc.id), [blue, red])
+  const under = await edit(front.doc.id, { op: 'draw_order', below: [line.handle_hex] }, [hatch])
+  assert.deepEqual(await order(under.doc.id), [red, blue])
+  const back = await edit(under.doc.id, { op: 'draw_order', to: 'back' }, [line])
+  assert.deepEqual(await order(back.doc.id), [blue, red])
+  const erased = await edit(back.doc.id, { op: 'delete' }, [line])
+  assert.deepEqual(await order(erased.doc.id), [red])
+})
+
 test('a pattern has the lines it should have, and a corner is trimmed', { timeout: 60_000 }, async () => {
   const doc = await open('title_block-iso.dwg')
   const edit = async (id: string, action: object, targets: object[] = []) => (await (await post(`/docs/${id}/edit`, { action, targets })).json()) as EditResult

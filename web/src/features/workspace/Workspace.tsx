@@ -147,7 +147,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     finder,
     canEdit,
     onEdit: (edit) => {
-      if (!edit.targets) lastChosen.current = selection.map((entity) => entity.handle_hex)
+      if (!edit.targets || edit.action.op === 'draw_order') lastChosen.current = (edit.targets ?? selection).map((entity) => entity.handle_hex)
       editing.change(edit, edit.targets ? NONE : selection)
       // The copies are finished with Enter, so the same objects can be copied again.
       if (edit.action.op !== 'copy') dropSelection()
@@ -262,6 +262,10 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     viewer.current?.dropArea()
     // The first edit must stay on this sheet, even when the CLI would now pick another one.
     if (ready) sheet.setLayout(layout)
+    if (editable && sheet.drawing?.canOrder === false) {
+      if (tool === 'drawOrder') return notify(t.errors.EDIT_NEEDS_DRAW_ORDER, { bad: true })
+      if (tool === 'hatch') notify(t.edit.hatchOnTop)
+    }
     command.start(tool)
   }
   const startSize = (tool: AddTool) => () => {
@@ -296,6 +300,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     trim: start('trim'),
     extend: start('extend'),
     break: start('break'),
+    drawOrder: start('drawOrder'),
     join: start('join'),
     fillet: start('fillet'),
     chamfer: start('chamfer'),
