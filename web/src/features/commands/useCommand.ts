@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { MAX_TARGETS, type DimStyle, type Entity, type Point, type Shape } from '../../../shared/types.ts'
 import type { CurveFinder } from '../../lib/curves.ts'
 import { distance } from '../../lib/points.ts'
-import type { DrawTool, Edit, Mode, ScriptTool, Tool } from '../../lib/types.ts'
+import type { DrawTool, Edit, Mode, PickStatus, ScriptTool, Tool } from '../../lib/types.ts'
 import type { Problem } from './changes/ending.ts'
 import { cutAll, type Crossed } from './changes/fence.ts'
 import { previewsOf } from './changes/previews.ts'
@@ -38,6 +38,7 @@ export type Measured = { from: Point; to: Point }
 
 type Options = {
   selection: Entity[]
+  picks: PickStatus
   /** Knows the exact lines of the drawing. Null until they are there. */
   finder: CurveFinder | null
   /** Tells the person why when the drawing cannot be changed now. */
@@ -71,7 +72,9 @@ const NO_VALUES: number[] = []
 /** The running command: what it asks for next, and what it does with each answer. The steps are AutoCAD's. */
 export function useCommand(options: Options) {
   const { selection, finder, canEdit, onEdit, onProblem, onDraw, onClear, onDrop, onZoom, onUndo, dimStyle, patternUnit } = options
-  const [{ tool, draft, answers, from, ...state }, setState] = useState(IDLE)
+  const [current, setState] = useState(IDLE)
+  const { tool, draft, answers, from, ...state } = current
+  const deferredEnter = useRef<State | null>(null)
   const [sizes, setSizes] = useState<Pick<Sizes, 'radius'>>({ radius: null })
   /** Where the last line ended. The next one can go on from there. */
   const [lastEnd, setLastEnd] = useState<Point | null>(null)
@@ -148,6 +151,10 @@ export function useCommand(options: Options) {
       }
       return
     }
+    if (next === 'drawOrder' && !canEdit()) {
+      stop()
+      return
+    }
     if (ending && 'edit' in ending) onEdit(ending.edit)
     else if (ending) onDraw(ending.draw)
     else if (state.own) onDrop()
@@ -185,6 +192,35 @@ export function useCommand(options: Options) {
     if (onUndo()) setState((now) => ({ ...now, made: now.made - 1, answers: question?.round ? answers : answers.slice(0, running.kept) }))
     return true
   }
+  const enter = () => {
+    if (tool === 'drawOrder' && options.picks === 'pending' && (picking || state.subjects)) {
+      deferredEnter.current = current
+      return
+    }
+    if (draft) {
+      const next = canContinue ? addPoint(draft, lastEnd) : drawOffer === null ? null : addNumber(draft, drawOffer)
+      if (!advance(next)) stop()
+    } else if (tool === 'zoom') zoomTo('all')
+    else if (question?.offer) answer(question.offer)
+    else if (state.subjects && selection.length > 0) {
+      const moved = new Set(state.subjects.map(({ handle_hex }) => handle_hex))
+      const objects = selection.filter(({ handle_hex }) => !moved.has(handle_hex))
+      if (!objects.length) onProblem('EDIT_REFERENCE')
+      else if (objects.length > MAX_TARGETS) onProblem('EDIT_TOO_MANY')
+      else answer({ kind: 'select', objects })
+    } else if (picking && selection.length > 0) begin(script)
+    else stop()
+  }
+  // Use the selection that includes the final click. Escape or a new command
+  // replaces the command state, so its predecessor's Enter no longer counts.
+  const confirm = useEffectEvent(() => {
+    if (options.picks === 'ready' && current === deferredEnter.current) enter()
+    deferredEnter.current = null
+  })
+  useEffect(() => {
+    if (options.picks !== 'pending' && deferredEnter.current) confirm()
+  }, [options.picks])
+
   const previews = script && question ? previewsOf(SCRIPTS[script], question, answers, context, settings) : null
   /** What dragging over these lines would do. Shift swaps the two commands, as it does for a click. */
   const cutBy = (crossed: Crossed[], shift: boolean): Edit | null =>
@@ -196,6 +232,8 @@ export function useCommand(options: Options) {
     /** The point that the next one counts from. */
     from: draft ? anchorOf(draft) : question ? (question.from ?? null) : from,
     measured,
+    /** A reference click must reach past the objects being reordered. */
+    subjects: state.subjects,
     prompt: picking ? ('objects' as const) : (step ?? question?.prompt ?? promptOf(tool, from !== null)),
     /** Numbers that belong in the prompt. */
     values: question?.values ?? NO_VALUES,
@@ -280,21 +318,7 @@ export function useCommand(options: Options) {
       if (next !== 'pan' && next !== 'zoom') onClear()
       setState({ ...IDLE, tool: next, own: needsSelection, draft: isDraw(next) ? startDraft(next) : null })
     },
-    enter: () => {
-      if (draft) {
-        const next = canContinue ? addPoint(draft, lastEnd) : drawOffer === null ? null : addNumber(draft, drawOffer)
-        if (!advance(next)) stop()
-      } else if (tool === 'zoom') zoomTo('all')
-      else if (question?.offer) answer(question.offer)
-      else if (state.subjects && selection.length > 0) {
-        const moved = new Set(state.subjects.map(({ handle_hex }) => handle_hex))
-        const objects = selection.filter(({ handle_hex }) => !moved.has(handle_hex))
-        if (!objects.length) onProblem('EDIT_REFERENCE')
-        else if (objects.length > MAX_TARGETS) onProblem('EDIT_TOO_MANY')
-        else answer({ kind: 'select', objects })
-      } else if (picking && selection.length > 0) begin(script)
-      else stop()
-    },
+    enter,
     undoStep,
     zoomTo,
     /** A point that was clicked or typed. */

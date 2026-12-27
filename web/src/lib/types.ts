@@ -92,6 +92,9 @@ export type Diff = {
   changes: Change[]
 }
 
+/** Enter waits until the last object lookup finishes. */
+export type PickStatus = 'pending' | 'failed' | 'ready'
+
 export type ChangeTool =
   | 'move' | 'copy' | 'rotate' | 'scale' | 'mirror' | 'offset' | 'trim' | 'extend' | 'break' | 'drawOrder' | 'join' | 'fillet' | 'chamfer' | 'array' | 'erase'
 /** These ask questions like a change, but add something new. DIMENSION is all five kinds of size in one. */
