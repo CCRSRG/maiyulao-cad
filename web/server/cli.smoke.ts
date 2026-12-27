@@ -97,6 +97,18 @@ test('a drawing is read, changed, compared and saved', { timeout: 90_000 }, asyn
   assert.equal(left.length, 3, left.join(', '))
 })
 
+test('a partial move cannot detach the two outlines of a linked hatch', { timeout: 60_000 }, async () => {
+  const doc = await open('map-of-uae.dwg')
+  // HATCH 4DCF5 needs both boundaries, as in test_native_safe_edit_p0.py.
+  const move = (...handles: string[]) => post(`/docs/${doc.id}/edit`, {
+    action: { op: 'move', delta: [5, 0] },
+    targets: handles.map((handle_hex) => ({ handle_hex, etype: 'LWPOLYLINE' })),
+  })
+  await assert.rejects(move('4DCF6'), /EDIT_LINKED/)
+  const result = (await (await move('4DCF6', '4DD00')).json()) as EditResult
+  assert.deepEqual(result.skipped, [])
+})
+
 test('a pattern has the lines it should have, and a corner is trimmed', { timeout: 60_000 }, async () => {
   const doc = await open('title_block-iso.dwg')
   const edit = async (id: string, action: object, targets: object[] = []) => (await (await post(`/docs/${id}/edit`, { action, targets })).json()) as EditResult
