@@ -80,20 +80,16 @@ d.rect(0, 0, 4000, 3000, { layer: "AREA" });
 d.linearDim([0, 0], [4000, 0], { layer: "DIM", axis: "x", offset: -450 });
 d.polarArray(6, 500, (i, x, y) => d.circle(x, y, 25, { layer: "HOLES" }), { center: [2000, 1500] });
 
-// Writer entities not yet wrapped as Drawing methods (ellipse, spline, hatch, leader, multileader, table, wipeout, attdef, point) go via .raw()
-d.raw({
-  type: "hatch",
-  layer: "AREA",
-  points: [[0, 0], [600, 0], [600, 400], [0, 400]],
-  pattern: "SOLID",
-});
+// First-class Drawing methods cover ellipse (including elliptical arcs), spline/splineFit/splineControl, hatch, leader, multileader, table, wipeout, attdef, point, offsetPolygon, booleanPolygons, and autoLayoutLabels.
+d.hatch([[0, 0], [600, 0], [600, 400], [0, 400]], { layer: "AREA", pattern: "SOLID" });
+// `.raw()` remains an escape hatch for low-level custom spec fields.
 
 const saved = d.save("room.dwg");
 const area = cad.measure("room.dwg", { loops: true, layer: "AREA" });
 return { saved, area };
 ```
 
-> **JS facade vs full declarative spec**: `cad.create(fullSpec, out)` passes the complete Rust writer schema directly from JS (including `linetypes`, `dimension_styles`, `text_styles`, `layouts`, and `operations` such as `trim`/`extend`/`break`/`fillet`/`chamfer`/`offset`/`mirror`/`array`/`join`/`bind_parameter`/`set_parameter`). Current writer limits on curves/fills: `spline` takes `degree` + `control_points` only (no knots/weights/fit points); `ellipse` writes full ellipses only (no start/end arc parameters); `hatch` supports polygonal polyline loops (no arc/ellipse/spline edge paths) and `SOLID`/`ANSI31` patterns only.
+> **JS facade vs full declarative spec**: `Drawing` exposes first-class methods for `ellipse` (full ellipses and elliptical arcs via start/end angles or parameters), `spline` / `splineFit` / `splineControl` (with knots/weights/tangents), `hatch` (polyline/bulge/edge paths, islands, patterns & gradients), `leader`, `multileader`, `table`, `wipeout`, `attdef`, and `point`. Use `cad.create(fullSpec, out)` when passing a complete declarative writer spec directly (including `linetypes`, `dimension_styles`, `text_styles`, `layouts`, and `operations` such as `trim`/`extend`/`break`/`fillet`/`chamfer`/`offset`/`mirror`/`array`/`join`/`bind_parameter`/`set_parameter`). Call `cad.dts()` (or `maiyulao-cad eval --dts`) for exact signatures.
 
 ### Safe transactional edit (`beginEdit`)
 ```js

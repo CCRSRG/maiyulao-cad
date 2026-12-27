@@ -329,7 +329,8 @@ declare namespace cad {
     historyDepth(): { undo: number; redo: number; ops: number };
     undo(): this;
     redo(): this;
-    commit(outPath: string, opts?: { allow_lossy?: boolean; dry_run?: boolean; max_operations?: number; max_entities?: number; max_geometry_budget?: number; include_entities?: boolean; include_changes?: boolean }): Result;
+    /** Commits the edit. Non-strict fallback is enabled by default (`allow_lossy: true`); pass `strict: true` or `allow_lossy: false` to enforce lossless refusal. */
+    commit(outPath: string, opts?: { allow_lossy?: boolean; strict?: boolean; strict_lossless?: boolean; dry_run?: boolean; max_operations?: number; max_entities?: number; max_geometry_budget?: number; include_entities?: boolean; include_changes?: boolean }): Result;
   }
 
   interface HistoryEntry {

@@ -1914,7 +1914,14 @@ class EditTransaction {
     };
     if (this._layers.length > 0) tx.layers = this._layers;
     if (this._blocks.length > 0) tx.blocks = this._blocks;
-    if (o.allow_lossy === true) tx.allow_lossy = true;
+    if (o.strict === true || o.strict_lossless === true) {
+      tx.strict = true;
+      tx.allow_lossy = false;
+    } else if (o.allow_lossy === false) {
+      tx.allow_lossy = false;
+    } else {
+      tx.allow_lossy = true;
+    }
     if (o.dry_run === true) tx.dry_run = true;
     if (__isFiniteNum(o.max_operations)) tx.max_operations = o.max_operations;
     if (__isFiniteNum(o.max_entities)) tx.max_entities = o.max_entities;
