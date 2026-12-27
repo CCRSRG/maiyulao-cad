@@ -157,7 +157,7 @@ def edit_drawing(path: str | Path, spec: dict[str, Any], out_path: str | Path) -
 def annotate_drawing(
     input_path: str | Path, out_path: str | Path, *, notes: list[dict[str, Any]] | None = None,
     include_audit_anomalies: bool = False, layer_name: str | None = None, layout: str = "auto",
-    auto_rotate: bool = True, allow_lossy_dwg: bool | None = None, strict_lossless: bool = False,
+    auto_rotate: bool = True, allow_lossy_dwg: bool = True, strict_lossless: bool = False,
 ) -> dict[str, Any]:
     """Write revision clouds and text annotations into a new DWG/DXF copy (non-strict by default)."""
     return _call_json(

@@ -965,7 +965,7 @@ fn create_drawing_json(py: Python<'_>, spec_json: &str, out_path: &str) -> PyRes
 }
 
 #[pyfunction]
-#[pyo3(signature = (input_path, out_dxf_path, notes_json="[]", include_audit_anomalies=false, layer_name=None, layout="auto", auto_rotate=true, allow_lossy_dwg=None, strict_lossless=false))]
+#[pyo3(signature = (input_path, out_dxf_path, notes_json="[]", include_audit_anomalies=false, layer_name=None, layout="auto", auto_rotate=true, allow_lossy_dwg=true, strict_lossless=false))]
 #[allow(clippy::too_many_arguments)]
 fn annotate_review_dxf_json(
     py: Python<'_>,
@@ -976,10 +976,9 @@ fn annotate_review_dxf_json(
     layer_name: Option<String>,
     layout: &str,
     auto_rotate: bool,
-    allow_lossy_dwg: Option<bool>,
+    allow_lossy_dwg: bool,
     strict_lossless: bool,
 ) -> PyResult<String> {
-    let effective_allow_lossy = allow_lossy_dwg.unwrap_or(!strict_lossless);
     let trimmed = notes_json.trim();
     let notes: Vec<health_annotate::ReviewAnnotation> = if trimmed.is_empty() {
         Vec::new()
@@ -998,7 +997,7 @@ fn annotate_review_dxf_json(
                 layer_name.as_deref(),
                 &layout_owned,
                 auto_rotate,
-                effective_allow_lossy,
+                allow_lossy_dwg,
                 strict_lossless,
             )
         }));

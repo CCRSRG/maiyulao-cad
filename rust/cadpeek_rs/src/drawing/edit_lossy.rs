@@ -61,6 +61,8 @@ pub(crate) struct EditExtendedReq {
     #[serde(default)]
     include_changes: bool,
     #[serde(default)]
+    include_impact: bool,
+    #[serde(default)]
     assertions: Vec<evidence::Assertion>,
     #[serde(default)]
     expected_changes: Option<closed_world::ExpectedChanges>,
@@ -607,18 +609,22 @@ fn update_working_extents(
     allow_lossy: bool,
 ) -> Result<(), CadError> {
     layout_space::expand_extents(working, touched).map_err(CadError::invalid_args)?;
-    if allow_lossy {
-        let model = layout_space::model(working).and_then(|model| touched.get(&model));
-        expand_extents_incremental(working, model.map_or(&[], Vec::as_slice));
-    } else if layout_space::changes_model(working, touched) {
-        let [x0, y0, x1, y1] =
-            session::fast_model_extents(working).map_err(CadError::invalid_args)?;
-        let min = &mut working.header.model_space_extents_min;
-        min.x = min.x.min(x0);
-        min.y = min.y.min(y0);
-        let max = &mut working.header.model_space_extents_max;
-        max.x = max.x.max(x1);
-        max.y = max.y.max(y1);
+    if layout_space::changes_model(working, touched) {
+        match session::fast_model_extents(working) {
+            Ok([x0, y0, x1, y1]) => {
+                let min = &mut working.header.model_space_extents_min;
+                min.x = min.x.min(x0);
+                min.y = min.y.min(y0);
+                let max = &mut working.header.model_space_extents_max;
+                max.x = max.x.max(x1);
+                max.y = max.y.max(y1);
+            }
+            Err(_) if allow_lossy => {
+                let model = layout_space::model(working).and_then(|model| touched.get(&model));
+                expand_extents_incremental(working, model.map_or(&[], Vec::as_slice));
+            }
+            Err(e) => return Err(CadError::invalid_args(e)),
+        }
     }
     Ok(())
 }
@@ -782,6 +788,9 @@ fn build_edit_response(
     if req.include_changes && batch.changes.len() <= MAX_RETURN_ITEMS {
         response["changes"] = Value::Array(batch.changes);
     }
+    if req.include_impact {
+        response["impact"] = impact.clone();
+    }
     if let Some(cw) = meta.closed_world {
         response["closed_world"] = cw;
     }
@@ -883,16 +892,19 @@ fn enrich_edit_operations(doc: &CadDocument, ops: &mut [Value]) {
         else { continue };
         if let Some(ins) = cad_kernel::as_insert(entity) {
             let moving = name == "move";
-            op["block"] = json!(ins.block_name);
-            if moving {
-                op["op"] = json!("move_insert");
-                if let Some(fields) = op.as_object_mut() {
-                    fields.remove("etype");
+            if op.get("etype").is_none() && op.get("block").is_none() {
+                op["block"] = json!(ins.block_name);
+                if moving {
+                    op["op"] = json!("move_insert");
+                } else {
+                    op["etype"] = json!(entity.as_entity().entity_type());
                 }
-                continue;
             }
+            continue;
         }
-        op["etype"] = json!(entity.as_entity().entity_type());
+        if op.get("etype").is_none() {
+            op["etype"] = json!(entity.as_entity().entity_type());
+        }
     }
 }
 
@@ -1042,6 +1054,11 @@ fn collect_op_target_handles(ops: &[Value]) -> BTreeSet<Handle> {
 }
 
 fn detach_single_hatch(working: &mut CadDocument, hatch_h: Handle, out: &mut DetachedFallback) {
+    let reactor_holders: Vec<Handle> = working
+        .entities()
+        .filter(|e| e.common().reactors.contains(&hatch_h))
+        .map(|e| e.common().handle)
+        .collect();
     let Some(EntityType::Hatch(h)) = working.get_entity_mut(hatch_h) else {
         return;
     };
@@ -1049,12 +1066,15 @@ fn detach_single_hatch(working: &mut CadDocument, hatch_h: Handle, out: &mut Det
     for path in &mut h.paths {
         boundaries.extend(path.boundary_handles.drain(..));
     }
-    if !h.is_associative && boundaries.is_empty() {
+    let was_assoc = h.is_associative;
+    if !was_assoc && boundaries.is_empty() && reactor_holders.is_empty() {
         return;
     }
     h.is_associative = false;
     h.common.raw_record = None;
-    for bh in boundaries {
+    let mut all_holders: BTreeSet<Handle> = boundaries.into_iter().collect();
+    all_holders.extend(reactor_holders);
+    for bh in all_holders {
         if let Some(ent) = working.get_entity_mut(bh) {
             let c = ent.common_mut();
             c.reactors.retain(|&r| r != hatch_h);
@@ -1204,13 +1224,9 @@ pub(crate) fn edit_extended_cli_compat(
         .or_insert(json!(true));
     obj.entry("include_changes".to_owned())
         .or_insert(json!(true));
-    let mut res = edit_extended_with_cached(file, &req, out, &ProtectSpec::default(), None)?;
-    if res.get("impact").is_none() {
-        if let Some(summary) = res.get("impact_summary").cloned() {
-            res["impact"] = summary;
-        }
-    }
-    Ok(res)
+    obj.entry("include_impact".to_owned())
+        .or_insert(json!(true));
+    edit_extended_with_cached(file, &req, out, &ProtectSpec::default(), None)
 }
 
 fn prepare_source(
@@ -1306,7 +1322,7 @@ pub(crate) fn edit_extended_with_cached(
     let mut impact = Value::Null;
     let mut tx = writeback::WritebackTransaction::new(target, dwg, writeback::PublishMode::CreateNew)
         .with_source(source, Some(version))
-        .with_edit_source((!allow_lossy).then_some(original), &batch.annotation_labels)?;
+        .with_edit_source((!allow_lossy || !batch.annotation_labels.is_empty()).then_some(original), &batch.annotation_labels)?;
     let allowed_invalid = collect_allowed_invalid_handles(original, &batch, allow_lossy, &mut degraded_reasons);
     let vctx = StageVerifyCtx {
         allow_lossy, target, xref_status: &xref_status, batch: &batch, assertions: &req.assertions,
