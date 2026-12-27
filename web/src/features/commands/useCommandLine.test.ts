@@ -22,6 +22,7 @@ function Page() {
     onDelete: () => {},
     onSelectAll: () => {},
     onAid: () => {},
+    onAsk: () => told.push('ask'),
   })
   return null
 }
@@ -36,6 +37,19 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   page.window.close()
+})
+
+test('the key for the chat starts no command', () => {
+  press('/', 'l', 'Enter')
+  assert.deepEqual(told, ['ask', 'run line'])
+})
+
+test('a box with its own keys keeps the keyboard', () => {
+  const { document, KeyboardEvent } = page.window
+  document.body.insertAdjacentHTML('beforeend', '<div data-keeps-keys><button></button></div>')
+  const button = document.querySelector('[data-keeps-keys] button')!
+  for (const key of ['l', 'Enter']) act(() => void button.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })))
+  assert.deepEqual(told, [])
 })
 
 /** Presses one key after the other, as a person does over the drawing. */

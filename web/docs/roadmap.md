@@ -144,15 +144,15 @@ The page starts your AI program and shows the chat beside the drawing. The helpe
 
 | Program | How the helper talks to it |
 |---|---|
-| Claude Code | Its Agent SDK or command line. Read Anthropic's sign-in rules for other apps first |
+| Claude Code | Its command line. The Agent SDK is not open source, and starts the same program. Read Anthropic's sign-in rules for other apps before a release |
 | Codex | Its own app server. Its ChatGPT sign-in is not allowed for a hosted or commercial service |
 | OpenCode, also with a DeepSeek key | Agent Client Protocol (ACP) |
 | DeepSeek Harness (`dsh`) | ACP. It is a developer preview, so it may still change |
 
-- [ ] The AI answers questions about the open drawing with real numbers from the CLI
+- [x] The AI answers questions about the open drawing with real numbers from the CLI
 - [ ] The AI selects objects and zooms to them
-- [ ] Say before the first use that names, texts and numbers from the drawing go to the AI company
-- [ ] Claude Code
+- [x] Say before the first use that names, texts and numbers from the drawing go to the AI company
+- [x] Claude Code
 - [ ] Codex
 - [ ] ACP, with OpenCode and DeepSeek Harness
 

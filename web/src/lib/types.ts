@@ -120,5 +120,5 @@ export type Aid = 'grid' | 'gridSnap' | 'ortho' | 'polar' | 'snap' | 'track' | '
 export type ToastMessage = { message: string; bad?: boolean; action?: { label: string; run: () => void } }
 /** Shows a short message above the command line. */
 export type Notify = (message: string, options?: Omit<ToastMessage, 'message'>) => void
-export type Tab = 'takeoff' | 'check' | 'compare' | 'info'
+export type Tab = 'takeoff' | 'check' | 'compare' | 'info' | 'ask'
 export type Side = 'before' | 'after'
