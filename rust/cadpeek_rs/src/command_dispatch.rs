@@ -2833,19 +2833,15 @@ pub struct AxesRequest<'a> {
 }
 
 pub fn execute_axes(req: AxesRequest<'_>) -> Result<(String, Value), CadError> {
-    let ((summary, val), _) =
-        with_command_context(Path::new(req.file), req.ctx, None, |pack| {
-            let res = crate::plugin_host::execute_axes(
-                req.file,
-                req.layout,
-                req.auto_rotate,
-                req.locate,
-                Some(pack),
-            )?;
-            let val = res.1.clone();
-            Ok((res, val))
-        })?;
-    Ok((summary, val))
+    with_command_context(Path::new(req.file), req.ctx, None, |pack| {
+        crate::plugin_host::execute_axes(
+            req.file,
+            req.layout,
+            req.auto_rotate,
+            req.locate,
+            Some(pack),
+        )
+    })
 }
 
 #[derive(Debug, Clone)]
