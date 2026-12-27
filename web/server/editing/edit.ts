@@ -3,6 +3,7 @@ import { MAX_TARGETS, type EachAction, type EditRequest, type EditTarget } from 
 import { CliError, type Json } from '../cli/run.ts'
 import { createDoc, withTemp, type StoredDoc } from '../documents/store.ts'
 import { fingerprint, keepFingerprint } from '../documents/fingerprint.ts'
+import { canOrder } from '../cli/drawOrder.ts'
 import { leaveOut } from './leaveOut.ts'
 import { additions, curveOperation, eachOperation } from './operations.ts'
 import { runEdit } from './runEdit.ts'
@@ -66,6 +67,12 @@ async function changeTogether(doc: StoredDoc, operations: object[], signal: Abor
   try {
     const next = await createDoc(doc.name, doc, async (out) => {
       written = await runEdit(doc.file, out, input, signal)
+      // Repeating Front on the top object must not take an Undo step. A hatch also
+      // reports a draw_order result, but the addition itself always counts.
+      const { changes } = written
+      if (Array.isArray(changes) && changes.length === 1 && changes[0]?.op === 'draw_order' && changes[0].changed === false) {
+        throw new CliError('EDIT_SAME_ORDER', 'These objects are already in that order.')
+      }
     })
     keepFingerprint(next, written)
     return { doc: next, skipped: [] }
@@ -74,10 +81,15 @@ async function changeTogether(doc: StoredDoc, operations: object[], signal: Abor
   }
 }
 
-export function editDoc(doc: StoredDoc, { action, targets }: EditRequest, asker: AbortSignal) {
+export async function editDoc(doc: StoredDoc, { action, targets }: EditRequest, asker: AbortSignal) {
   switch (action.op) {
-    case 'add':
-      return changeTogether(doc, additions(action), asker)
+    case 'add': {
+      const order = action.shapes.some((shape) => shape.type === 'hatch') && await canOrder(asker)
+      return changeTogether(doc, additions(action, order), asker)
+    }
+    case 'draw_order':
+      if (!(await canOrder(asker))) throw new CliError('EDIT_NEEDS_DRAW_ORDER', 'Draw order requires maiyulao-cad 12.5.0 or newer.')
+      return changeTogether(doc, [curveOperation(action, targets)], asker)
     case 'offset':
     case 'extend':
     case 'break':

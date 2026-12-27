@@ -42,6 +42,7 @@ export function shortcutsFor(os: Os, { shortcuts: words, commands }: Messages): 
         command('trim'),
         command('extend'),
         command('break'),
+        command('drawOrder'),
         command('join'),
         command('fillet'),
         command('chamfer'),

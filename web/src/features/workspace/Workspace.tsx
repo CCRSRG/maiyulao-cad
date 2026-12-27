@@ -164,10 +164,11 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
   }
   const command = useCommand({
     selection,
+    picks: picking.status,
     finder,
     canEdit,
     onEdit: (edit) => {
-      if (!edit.targets) lastChosen.current = selection.map((entity) => entity.handle_hex)
+      if (!edit.targets || edit.action.op === 'draw_order') lastChosen.current = (edit.targets ?? selection).map((entity) => entity.handle_hex)
       editing.change(edit, edit.targets ? NONE : selection)
       // The copies are finished with Enter, so the same objects can be copied again.
       if (edit.action.op !== 'copy') dropSelection()
@@ -197,6 +198,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
       if (!found) notify(t.edit.noPrevious)
     },
   })
+  const subjects = useMemo(() => new Set(command.subjects?.map(({ handle_hex }) => handle_hex)), [command.subjects])
   const needsLines = command.mode === 'pick' || (command.mode === 'point' && (command.inside || aids.on.has('snap')))
   const fresh = useMemo(() => {
     const drawing = editing.pending.flatMap(({ edit: { action } }) => (action.op === 'add' && !added.includes(action) ? [action] : []))
@@ -310,6 +312,11 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     viewer.current?.dropArea()
     // The first edit must stay on this sheet, even when the CLI would now pick another one.
     if (ready) sheet.setLayout(layout)
+    if (editable && (tool === 'drawOrder' || tool === 'hatch') && !sheet.drawing) return notify(t.errors.EDIT_WAIT)
+    if (editable && sheet.drawing?.canOrder === false) {
+      if (tool === 'drawOrder') return notify(t.errors.EDIT_NEEDS_DRAW_ORDER, { bad: true })
+      if (tool === 'hatch') notify(t.edit.hatchOnTop)
+    }
     command.start(tool)
   }
   const startSize = (tool: AddTool) => () => {
@@ -344,6 +351,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     trim: start('trim'),
     extend: start('extend'),
     break: start('break'),
+    drawOrder: start('drawOrder'),
     join: start('join'),
     fillet: start('fillet'),
     chamfer: start('chamfer'),
@@ -401,6 +409,21 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     onUndo: () => line.run('undo'),
     onRedo: () => line.run('redo'),
   }
+
+  // A switch through either the tabs or the comparison buttons invalidates both selections.
+  const lastSide = useRef(shownSide)
+  const leaveSide = useEffectEvent(() => {
+    dropSelection()
+    if (command.tool === 'drawOrder') {
+      command.stop()
+      line.clear()
+      viewer.current?.dropArea()
+    }
+  })
+  useEffect(() => {
+    if (lastSide.current !== shownSide) leaveSide()
+    lastSide.current = shownSide
+  }, [shownSide])
 
   // A comparison starts with the whole sheet in view, so no change is off screen.
   const beforeId = before?.id
@@ -489,7 +512,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
 
         <div className="relative flex min-h-0 flex-1 max-lg:flex-col">
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <ToolStrip tool={command.tool} editable={editable} onSelect={select} onRun={line.run}>
+            <ToolStrip tool={command.tool} editable={editable} canOrder={sheet.drawing?.canOrder === true} onSelect={select} onRun={line.run}>
               {editable && (
                 <div className="flex items-center gap-1">
                   <IconButton
@@ -561,7 +584,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
                   }}
                   picked={command.picked}
                   measured={command.measured}
-                  onPickPoint={picking.pickPoint}
+                  onPickPoint={(at, reach, press) => picking.pickPoint(at, reach, press, subjects)}
                   onPickArea={picking.pickArea}
                   onZoomArea={command.zoomTo}
                   onDoubleClick={() => (properties.text || properties.fields.length > 0) && editText()}
