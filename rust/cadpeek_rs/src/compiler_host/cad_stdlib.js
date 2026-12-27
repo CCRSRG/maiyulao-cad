@@ -1847,6 +1847,18 @@ class EditTransaction {
     });
   }
 
+  setDynamicParams(target, params) {
+    const self = this;
+    return this._withStep(function () {
+      const item = __editTarget(target);
+      if (!params || typeof params !== "object" || Array.isArray(params)) {
+        throw new CoachError("COACH_INVALID_TARGET", "setDynamicParams(target, params) expects an object");
+      }
+      self._ops.push(Object.assign({ op: "set", dynamic_params: params }, item));
+      return self;
+    });
+  }
+
   renameBlock(oldName, newName) {
     if (typeof oldName !== "string" || !oldName.trim() || typeof newName !== "string" || !newName.trim()) {
       throw new CoachError("COACH_INVALID_BLOCK", "renameBlock(oldName, newName) requires non-empty strings");
