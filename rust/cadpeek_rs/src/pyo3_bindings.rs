@@ -587,11 +587,11 @@ fn axes_json(
     let layout_owned = layout.to_string();
     let out = compute(py, || {
         let res = panic::catch_unwind(AssertUnwindSafe(|| {
-            domains::aec::extract_axis_grid_rs(&path, &layout_owned, auto_rotate)
+            plugin_host::execute_axes(&path, &layout_owned, auto_rotate, None, None).map(|(_, v)| v)
         }));
         match res {
             Err(_) => Err("Rust axes panicked safely inside catch_unwind".to_string()),
-            Ok(Err(e)) => Err(e),
+            Ok(Err(e)) => Err(e.to_string()),
             Ok(Ok(outcome)) => serde_json::to_string(&outcome).map_err(|e| e.to_string()),
         }
     });
@@ -609,11 +609,11 @@ fn cross_check_json(
     let layout_owned = layout.to_string();
     let out = compute(py, || {
         let res = panic::catch_unwind(AssertUnwindSafe(|| {
-            domains::aec::cross_check_schedule_rs(&path, &layout_owned, auto_rotate)
+            plugin_host::execute_cross_check(&path, &layout_owned, auto_rotate, None).map(|(_, v)| v)
         }));
         match res {
             Err(_) => Err("Rust cross_check panicked safely inside catch_unwind".to_string()),
-            Ok(Err(e)) => Err(e),
+            Ok(Err(e)) => Err(e.to_string()),
             Ok(Ok(outcome)) => serde_json::to_string(&outcome).map_err(|e| e.to_string()),
         }
     });
@@ -638,11 +638,21 @@ fn overlay_check_json(
     let ol = other_layers.unwrap_or_default();
     let out = compute(py, || {
         let res = panic::catch_unwind(AssertUnwindSafe(|| {
-            domains::aec::overlay_check_rs(&files, &layout_owned, auto_rotate, &bl, &ol, clash_tol, limit)
+            plugin_host::execute_overlay_check(&plugin_host::OverlayCheckArgs {
+                files: &files,
+                layout: &layout_owned,
+                auto_rotate,
+                base_layers: &bl,
+                other_layers: &ol,
+                clash_tol,
+                limit,
+                pack: None,
+            })
+            .map(|(_, v)| v)
         }));
         match res {
             Err(_) => Err("Rust overlay_check panicked safely inside catch_unwind".to_string()),
-            Ok(Err(e)) => Err(e),
+            Ok(Err(e)) => Err(e.to_string()),
             Ok(Ok(outcome)) => serde_json::to_string(&outcome).map_err(|e| e.to_string()),
         }
     });
@@ -660,11 +670,11 @@ fn pmi_json(
     let layout_owned = layout.to_string();
     let out = compute(py, || {
         let res = panic::catch_unwind(AssertUnwindSafe(|| {
-            domains::mcad::extract_pmi_rs(&path, &layout_owned, auto_rotate)
+            plugin_host::execute_pmi(&path, &layout_owned, auto_rotate, None).map(|(_, v)| v)
         }));
         match res {
             Err(_) => Err("Rust pmi panicked safely inside catch_unwind".to_string()),
-            Ok(Err(e)) => Err(e),
+            Ok(Err(e)) => Err(e.to_string()),
             Ok(Ok(outcome)) => serde_json::to_string(&outcome).map_err(|e| e.to_string()),
         }
     });
