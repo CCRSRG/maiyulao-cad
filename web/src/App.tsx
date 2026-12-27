@@ -7,7 +7,7 @@ import { Workspace } from './features/workspace/Workspace'
 import type { NewUnits } from '../shared/blankSheet'
 import { useI18n } from './i18n/useI18n'
 import { api, errorText } from './lib/api'
-import { queries } from './lib/queries'
+import { inspectOpening } from './lib/queries'
 import type { Doc, Notify, Theme, ToastMessage } from './lib/types'
 import { Toast } from './ui/Toast'
 import { Tooltip } from './ui/Tooltip'
@@ -57,7 +57,8 @@ export default function App() {
       const unchanged = edits.checkpoint()
       const next = await ('file' in source ? api.openFile(source.file) : 'units' in source ? api.newDrawing(source.units) : api.openSample(source.sample))
       // Read it once now, so a broken file is reported before the current drawing is replaced.
-      await client.fetchQuery(queries.inspect(next.id, 'auto')).catch((error: unknown) => {
+      // No early picture of a new drawing: the render has none for an empty sheet unless it is asked for Model by name.
+      await inspectOpening(client, next.id, as === 'main' && !('units' in source) ? theme : undefined).catch((error: unknown) => {
         api.forget(next.id)
         throw error
       })
@@ -66,6 +67,7 @@ export default function App() {
     onSuccess: ({ next, as, source, unchanged }) => {
       // Loading a file can take long enough for another edit.
       if (as === 'main' && !unchanged()) {
+        void client.cancelQueries({ queryKey: ['first-picture', next.id] })
         api.forget(next.id)
         setWaiting(source)
         return

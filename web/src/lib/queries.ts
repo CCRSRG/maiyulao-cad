@@ -1,6 +1,6 @@
-import { keepPreviousData, queryOptions, type Query } from '@tanstack/react-query'
-import { api } from './api'
-import type { Theme } from './types'
+import { keepPreviousData, queryOptions, type Query, type QueryClient } from '@tanstack/react-query'
+import { api } from './api.ts'
+import type { Theme } from './types.ts'
 
 /**
  * An edit makes a new version with a new id. Until its answer arrives, keep showing the answer for the
@@ -37,7 +37,24 @@ export const queries = {
   drawing: (id: string, layout: string, theme: Theme) =>
     queryOptions({
       queryKey: ['drawing', id, layout, theme],
-      queryFn: ({ signal }) => api.drawing(id, layout, theme, signal),
+      queryFn: async ({ client, queryKey, signal }) => {
+        const auto = firstPicture(id, theme)
+        const opening = client.getQueryData(queries.inspect(id, 'auto').queryKey)
+        // The theme can change even before the first sheet mounts.
+        void client.cancelQueries({ queryKey: ['first-picture', id], predicate: (q) => q.queryKey[2] !== theme })
+        if (layout === opening?.inspect.active_layout && client.getQueryState(auto.queryKey)?.fetchStatus === 'fetching') {
+          // Strict Mode immediately resubscribes. Only stop the render if the sheet really went away.
+          signal.addEventListener('abort', () => queueMicrotask(() => {
+            if (!client.isFetching({ queryKey })) void client.cancelQueries({ queryKey: auto.queryKey })
+          }), { once: true })
+          await client.prefetchQuery(auto)
+          signal.throwIfAborted()
+        }
+        const cached = client.getQueryData(auto.queryKey)
+        // Retry after a bad SVG must ask for a new picture.
+        if (cached?.layout === layout && !client.getQueryData(queryKey)) return cached
+        return api.drawing(id, layout, theme, signal)
+      },
       placeholderData: keepSheet(layout),
       gcTime: HEAVY_MS,
     }),
@@ -61,4 +78,19 @@ export const queries = {
     queryOptions({ queryKey: ['search', id, layout, text], queryFn: ({ signal }) => api.search(id, layout, text, signal) }),
   diff: (before: string, after: string, layout: string) =>
     queryOptions({ queryKey: ['diff', before, after, layout], queryFn: ({ signal }) => api.diff(before, after, layout, signal) }),
+}
+
+/** Render while checking the file. Only the main drawing opens on the CLI's automatic sheet. */
+const firstPicture = (id: string, theme: Theme) => queryOptions({
+  queryKey: ['first-picture', id, theme],
+  queryFn: ({ signal }) => api.drawing(id, 'auto', theme, signal),
+  gcTime: HEAVY_MS,
+})
+
+export async function inspectOpening(client: QueryClient, id: string, theme?: Theme) {
+  if (theme) void client.prefetchQuery(firstPicture(id, theme))
+  return client.fetchQuery(queries.inspect(id, 'auto')).catch((error: unknown) => {
+    if (theme) void client.cancelQueries({ queryKey: firstPicture(id, theme).queryKey })
+    throw error
+  })
 }
