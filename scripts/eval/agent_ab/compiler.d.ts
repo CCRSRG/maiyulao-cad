@@ -323,6 +323,7 @@ declare namespace cad {
     blockify(name: string, targets: TargetRef | TargetRef[], opts?: { base_point?: Pt; layer?: string; id?: string }): this;
     replaceStrokesWithText(targets: TargetRef | TargetRef[], x: number | PtLike, y: number | string, value?: string | Opts, opts?: { height?: number; rotation?: number; layer?: string; justify?: string; style?: string }): this;
     set(target: TargetRef, patch: Opts): this;
+    setDynamicParams(target: TargetRef, params: Record<string, string | number | boolean>): this;
     protect(opts: { layers?: string[]; handles?: string[]; tol?: number }): this;
     canUndo(): boolean;
     canRedo(): boolean;
