@@ -191,7 +191,9 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     onError: (error) => notify(errorText(error, t), { bad: true }),
   })
   const exportFile = (kind: ExportKind) =>
-    save.mutate(kind === 'drawing' ? edits.save : () => api.export(doc.id, { kind, layout, notes: notes.written, includeAudit: false }))
+    save.mutate(() => kind === 'drawing' || kind === 'dxf'
+      ? edits.save(kind)
+      : api.export(doc.id, { kind, layout, notes: notes.written, includeAudit: false }))
   const saveChecked = () =>
     save.mutate(() => api.export(doc.id, { kind: 'notes-dwg', layout, notes: [], includeAudit: true }))
 
@@ -312,7 +314,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
     // TRIM and the like go on, so one wrong click does not end them.
     undo: () => command.undoStep() || travel(editing.undo),
     redo: () => travel(editing.redo),
-    save: () => (edits.edited ? exportFile('drawing') : notify(t.edit.nothingToSave)),
+    save: () => (edits.canSave ? exportFile('drawing') : notify(t.edit.nothingToSave)),
     open: actions.onOpen,
     // Without a question, so in the unit that the person works in now.
     newDrawing: () => actions.onNew(inInches(sheet.units) ? 'in' : 'mm'),
@@ -432,7 +434,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
               onLayer={layers.showOnly}
             />
           )}
-          exportMenu={<ExportMenu edited={edits.edited} isNew={doc.isNew} notes={notes.written.length} saving={save.isPending} onExport={exportFile} />}
+          exportMenu={<ExportMenu edited={edits.canSave} isNew={doc.isNew} notes={notes.written.length} saving={save.isPending} onExport={exportFile} />}
           onOpen={actions.onOpen}
           onNew={actions.onNew}
           onSheet={changeSheet}

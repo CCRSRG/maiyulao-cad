@@ -8,6 +8,7 @@ Object.assign(globalThis, { window, document: window.document, IS_REACT_ACT_ENVI
 const { act, createElement } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
+const { api } = await import('../../lib/api.ts')
 const { useHistory } = await import('./useHistory.ts')
 const { useEditing } = await import('./useEditing.ts')
 const { I18nContext } = await import('../../i18n/useI18n.ts')
@@ -91,4 +92,60 @@ test('a change that is still on its way never lands in the next drawing', async 
   await show('last')
   await edits()[1]!.answer({ code: 'DOC_GONE', message: '' }, 404)
   assert.deepEqual([now.history.doc?.id, said], ['last', []])
+})
+
+test('a save waiting for an edit never exports a different drawing', async () => {
+  const { now, show, draw } = await open()
+  await draw()
+  const saving = assert.rejects(now.history.save(), { code: 'CANCELLED' })
+  await show('other')
+  await edits()[0]!.answer(version('two'))
+  assert.ok(!calls.some(({ url }) => url.includes('/export')))
+  await saving
+})
+
+test('a DXF copy waits for the edit and does not mark the original as saved', async (t) => {
+  const { now, draw } = await open()
+  const copies: string[] = []
+  t.mock.method(api, 'export', async (id: string, { kind }: { kind: string }) => {
+    copies.push(id + '.' + kind)
+    return 'copy.dxf'
+  })
+  await draw()
+  const saving = now.history.save('dxf')
+  await edits()[0]!.answer(version('two'))
+  await saving
+  assert.deepEqual(copies, ['two.dxf'])
+  assert.equal(now.history.unsaved, true)
+})
+
+test('a save stops when one of the queued changes fails', async () => {
+  const { now, draw } = await open()
+  await draw()
+  await draw()
+  const stopped = assert.rejects(now.history.save(), { code: 'EDIT_XREF' })
+  await edits()[0]!.answer({ code: 'EDIT_XREF', message: 'Refused' }, 422)
+  await edits()[1]!.answer(version('two'))
+  assert.ok(!calls.some(({ url }) => url.includes('/export')))
+  await stopped
+})
+
+test('a new drawing can be saved before its first line', async () => {
+  const { now } = await open()
+  await act(async () => now.history.open({ id: 'blank', name: 'Drawing1.dwg', bytes: 1, isNew: true }))
+  assert.equal(now.history.canSave, true)
+  assert.equal(now.history.unsaved, false)
+})
+
+test('an edit starting while a new file loads needs a fresh decision', async () => {
+  const { now, draw } = await open()
+  const unchanged = now.history.checkpoint()
+  assert.equal(unchanged(), true)
+  await draw()
+  assert.equal(unchanged(), false)
+  const afterDiscard = now.history.checkpoint()
+  await edits()[0]!.answer(version('two'))
+  assert.equal(afterDiscard(), true)
+  await act(async () => now.history.undo())
+  assert.equal(afterDiscard(), false)
 })

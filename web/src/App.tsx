@@ -54,15 +54,22 @@ export default function App() {
   }
   const open = useMutation({
     mutationFn: async ({ source, as }: { source: Source; as: Role }) => {
+      const unchanged = edits.checkpoint()
       const next = await ('file' in source ? api.openFile(source.file) : 'units' in source ? api.newDrawing(source.units) : api.openSample(source.sample))
       // Read it once now, so a broken file is reported before the current drawing is replaced.
       await client.fetchQuery(queries.inspect(next.id, 'auto')).catch((error: unknown) => {
         api.forget(next.id)
         throw error
       })
-      return { next, as }
+      return { next, as, source, unchanged }
     },
-    onSuccess: ({ next, as }) => {
+    onSuccess: ({ next, as, source, unchanged }) => {
+      // Loading a file can take long enough for another edit.
+      if (as === 'main' && !unchanged()) {
+        api.forget(next.id)
+        setWaiting(source)
+        return
+      }
       changeBefore(as === 'before' ? next : null)
       if (as === 'main') edits.open(next)
     },
@@ -70,7 +77,7 @@ export default function App() {
   })
 
   const saveFirst = useMutation({
-    mutationFn: edits.save,
+    mutationFn: () => edits.save(),
     onSuccess: () => openWaiting(),
     onError: (error) => notify(errorText(error, t), { bad: true }),
   })

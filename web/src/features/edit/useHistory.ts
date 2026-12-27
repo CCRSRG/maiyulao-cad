@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { leaves } from '../../../shared/matrix.ts'
 import type { EditAction, EditRequest } from '../../../shared/types.ts'
-import { api } from '../../lib/api.ts'
+import { api, ApiError } from '../../lib/api.ts'
 import type { Doc } from '../../lib/types.ts'
 import { canRedo, canUndo, currentOf, isUnsaved, markSaved, pushVersion, startHistory, step, type History, type Version } from './history.ts'
 
@@ -27,7 +27,13 @@ export function useHistory() {
     setHistory(next)
   }
   /** The changes of this drawing that are still on their way. */
-  const coming = useRef({ count: 0, last: Promise.resolve() })
+  const coming = useRef(new Set<Promise<unknown>>())
+  // Record the decision to change something, not the time the CLI finishes it.
+  const revision = useRef(0)
+  const checkpoint = () => {
+    const start = revision.current
+    return () => revision.current === start
+  }
   const [changes, setChanges] = useState(0)
   const unsaved = history !== null && (changes > 0 || isUnsaved(history))
 
@@ -47,33 +53,39 @@ export function useHistory() {
     return () => window.removeEventListener('pagehide', onLeave)
   }, [])
 
-  const move = (by: 1 | -1) => latest.current && change(step(latest.current, by))
+  const move = (by: 1 | -1) => {
+    revision.current++
+    if (latest.current) change(step(latest.current, by))
+  }
   return {
     history,
+    checkpoint,
     doc: history && currentOf(history),
     unsaved,
-    /** True when the drawing on screen is not the file that was opened. */
-    edited: history !== null && (changes > 0 || currentOf(history).id !== history.root),
+    /** A new drawing has no original, even before its first edit. */
+    canSave: history !== null && (changes > 0 || !!currentOf(history).isNew || currentOf(history).id !== history.root),
     canUndo: history !== null && canUndo(history),
     canRedo: history !== null && canRedo(history),
     undo: () => move(-1),
     redo: () => move(1),
     open: (doc: Doc) => {
       if (latest.current) forget(latest.current.versions)
-      coming.current = { count: 0, last: Promise.resolve() }
+      revision.current++
+      coming.current = new Set()
       setChanges(0)
       change(startHistory(doc))
     },
     /** A change that begins now or later. Until it is over, the drawing has something to save. */
     expect: (work: Promise<unknown>) => {
       const mine = coming.current
-      const count = (by: number) => {
-        mine.count += by
-        if (mine === coming.current) setChanges(mine.count)
+      revision.current++
+      mine.add(work)
+      setChanges(mine.size)
+      const done = () => {
+        mine.delete(work)
+        if (mine === coming.current) setChanges(mine.size)
       }
-      count(1)
-      const done = () => count(-1)
-      mine.last = work.then(done, done)
+      void work.then(done, done)
     },
     /** Changes the newest version and returns the handles the CLI left alone. Null when the drawing with this `root` is not open any more. */
     apply: async (request: EditRequest, root: string) => {
@@ -99,12 +111,15 @@ export function useHistory() {
       return skipped
     },
     /** Saves the drawing on screen as a new file, and returns its name. */
-    save: async () => {
-      // They come one after another, so the last one is the end of all.
-      await coming.current.last
+    save: async (kind: 'drawing' | 'dxf' = 'drawing') => {
+      const mine = coming.current
+      // A rejected edit must also stop Save and open.
+      await Promise.all(mine)
+      if (mine !== coming.current) throw new ApiError('CANCELLED', 'The drawing was closed.')
       const { id } = currentOf(latest.current!)
-      const name = await api.export(id, { kind: 'drawing', layout: 'Model', notes: [], includeAudit: false })
-      change(markSaved(latest.current!, id))
+      const name = await api.export(id, { kind, layout: 'Model', notes: [], includeAudit: false })
+      if (mine !== coming.current) throw new ApiError('CANCELLED', 'The drawing was closed.')
+      if (kind === 'drawing') change(markSaved(latest.current!, id))
       return name
     },
   }
