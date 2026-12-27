@@ -886,17 +886,26 @@ fn enrich_edit_operations(doc: &CadDocument, ops: &mut [Value]) {
         let Some(name @ ("move" | "copy" | "rotate" | "scale" | "delete")) = op["op"].as_str() else {
             continue;
         };
+        let moving = name == "move";
         let Some(entity) = op["handle_hex"].as_str()
             .and_then(|id| handle(id).ok())
             .and_then(|h| doc.get_entity(h))
         else { continue };
         if let Some(ins) = cad_kernel::as_insert(entity) {
-            let moving = name == "move";
-            if op.get("etype").is_none() && op.get("block").is_none() {
-                op["block"] = json!(ins.block_name);
+            let etype_ok = op
+                .get("etype")
+                .and_then(Value::as_str)
+                .is_none_or(|t| t.eq_ignore_ascii_case("INSERT"));
+            if etype_ok {
+                if op.get("block").is_none() {
+                    op["block"] = json!(ins.block_name);
+                }
                 if moving {
                     op["op"] = json!("move_insert");
-                } else {
+                    if let Some(fields) = op.as_object_mut() {
+                        fields.remove("etype");
+                    }
+                } else if op.get("etype").is_none() {
                     op["etype"] = json!(entity.as_entity().entity_type());
                 }
             }
