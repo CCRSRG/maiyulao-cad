@@ -9,6 +9,7 @@ import { joinRefs } from '../../ui/joinRefs'
 import { tip } from '../../ui/tip'
 import { EffortSlider } from './EffortSlider'
 import { Glow } from './Glow'
+import { takeKeyboard } from './keyboard'
 import { isSame, MAX_MENTIONS, withMentions, type Mention } from './mentions'
 import { PickList, type PickItem } from './PickList'
 import { SendButton } from './SendButton'
@@ -60,6 +61,11 @@ export function Composer({
   const listId = useId()
   const root = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
+  // When a question goes away by itself, leave the keyboard with whoever was using it.
+  const [takeFocus] = useState(() => {
+    const card = document.querySelector('[data-ask][role="group"]')
+    return !card || card.contains(document.activeElement)
+  })
   const [focused, setFocused] = useState(false)
   const [cursor, setCursor] = useState(draft.length)
   /** The list of a button, and how far to the right that button is. */
@@ -80,20 +86,11 @@ export function Composer({
   }, [draft])
   useEffect(() => {
     // In the chat, a finger would only bring up the keyboard over the answer.
-    if (!floats && !window.matchMedia('(pointer: fine)').matches) return
+    if (!takeFocus || (!floats && !window.matchMedia('(pointer: fine)').matches)) return
     const field = box.current
     if (!field) return
-    let frame = 0
-    const take = (tries: number) => {
-      // The panel may still be opening, and must not scroll to it.
-      field.focus({ preventScroll: true })
-      // While the panel is still hidden, it cannot have the keyboard.
-      if (document.activeElement !== field && tries > 0) frame = requestAnimationFrame(() => take(tries - 1))
-      else field.setSelectionRange(field.value.length, field.value.length)
-    }
-    take(30)
-    return () => cancelAnimationFrame(frame)
-  }, [floats])
+    return takeKeyboard(field, () => field.setSelectionRange(field.value.length, field.value.length))
+  }, [floats, takeFocus])
   useEffect(() => {
     if (!opened) return
     const elsewhere = ({ target }: Event) => target instanceof Node && !root.current?.contains(target) && setOpened(null)
@@ -212,6 +209,7 @@ export function Composer({
       ref={joinRefs(root, ref)}
       data-bar={floats ? '' : undefined}
       data-keeps-keys
+      data-ask
       className={`relative rounded-xl bg-raised has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-accent ${floats ? 'floating w-120 max-w-full @min-[60rem]:max-w-[calc(100cqw-14*var(--control)-7.5rem)]' : 'w-full shadow-[inset_0_0_0_1px_var(--line)]'}`}
       onKeyDown={onKeyDown}
       onFocus={() => setFocused(true)}

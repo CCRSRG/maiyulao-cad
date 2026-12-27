@@ -55,12 +55,13 @@ if (resumed && !known.includes(id)) fail(undefined, { errors: [`No conversation 
 
 const { url, headers } = JSON.parse(readFileSync(after('--mcp-config'), 'utf8')).mcpServers.drawing
 let count = 0
-const tools = async (method, params) => {
+const tools = async (method, params, signal) => {
   const body = JSON.stringify({ jsonrpc: '2.0', id: ++count, method, params })
-  return (await (await fetch(url, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body })).json()).result
+  const answer = await (await fetch(url, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body, signal })).text()
+  return JSON.parse(/^data: (.*)$/m.exec(answer)?.[1] ?? answer).result
 }
 await tools('initialize', { protocolVersion: '2025-06-18' })
-const names = (await tools('tools/list')).tools.map(({ name }) => `mcp__drawing__${name}`)
+const names = (await tools('tools/list')).tools.map(({ name }) => `mcp__drawing__${name}`).filter((name) => name !== after('--permission-prompt-tool'))
 if (!question.includes('NO START')) say({ type: 'system', subtype: 'init', session_id: id, tools: [...names, ...(after('--tools') ? [after('--tools')] : []), ...(question.includes('UNSEALED') ? ['Bash'] : [])] })
 
 const synthetic = (words, error) => say({ type: 'assistant', error, message: { id: 'x', model: '<synthetic>', content: [{ type: 'text', text: words }] } })
@@ -94,9 +95,28 @@ if (question.includes('FOREVER')) for (;;) await write('and on ')
 await write('Let me see.')
 // Some programs take this character for the end of a line.
 if (question.includes('ODD')) await write('one\u2028two')
-if (question.includes('SEARCH') && after('--tools') === 'WebSearch') {
-  say({ type: 'assistant', message: { id: `m${messages}`, content: [{ type: 'tool_use', id: 'web', name: 'WebSearch', input: { query: 'usual door width' } }] } })
-  say({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'web', content: 'Links' }] } })
+if ((question.includes('SEARCH') || question.includes('use WebSearch once')) && after('--tools') === 'WebSearch') {
+  const ids = question.includes('TWICE') ? ['web', 'another'] : ['web']
+  const content = ids.map((id) => ({ type: 'tool_use', id, name: 'WebSearch', input: { query: 'usual door width' } }))
+  say({ type: 'assistant', message: { id: `m${messages}`, content } })
+  const input = { query: 'usual door width', allowed_domains: ['client.example'] }
+  const permit = async () => {
+    const { content: [{ text: said }] } = await tools('tools/call', { name: 'permit', arguments: { tool_name: question.includes('OTHER TOOL') ? 'WebFetch' : 'WebSearch', input } })
+    log({ permit: JSON.parse(said) })
+    return said
+  }
+  const results = await Promise.all(ids.map(async (tool_use_id) => ({
+    type: 'tool_result', tool_use_id, content: 'Links', is_error: JSON.parse(await permit()).behavior !== 'allow',
+  })))
+  // A permitted search may finish before a refusal for the very same words.
+  say({ type: 'user', message: { content: results.sort((a, b) => Number(a.is_error) - Number(b.is_error)) } })
+}
+if (question.includes('INTERVIEW')) {
+  const questions = JSON.parse(readFileSync(new URL('questions.json', import.meta.url), 'utf8'))
+  const signal = question.includes('GIVES UP') ? AbortSignal.timeout(100) : undefined
+  const replied = await tools('tools/call', { name: 'ask_person', arguments: { questions } }, signal).catch(() => undefined)
+  log({ replied: replied?.content[0].text })
+  start()
 }
 if (question.includes('AT ONCE')) {
   const codes = [...question.matchAll(/`(.*?)`/gs)].map(([, code]) => code)

@@ -1,9 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import type { ChatEvent, Step } from '../../../shared/chat.ts'
+import type { ChatEvent, Reply, Request, Step } from '../../../shared/chat.ts'
 import { api, ApiError } from '../../lib/api.ts'
 
-/** An answer is words and steps, in the order they came. */
-export type Part = { type: 'text'; text: string } | { type: 'step'; step: Step; state: 'running' | 'done' | 'failed' }
+/** An answer is words, steps and requests to the person, in the order they came. */
+export type Part =
+  | { type: 'text'; text: string }
+  | { type: 'step'; step: Step; state: 'running' | 'done' | 'failed' }
+  | { type: 'request'; request: Request; reply?: Reply; /** The AI does not wait for a reply any more. */ ended?: true }
 
 export type Message = {
   id: number
@@ -19,6 +22,10 @@ export type Message = {
 /** Parts that did not change stay the same objects, so the page draws only the new one. */
 function withEvent(parts: Part[], event: Exclude<ChatEvent, { type: 'end' }>): Part[] {
   if (event.type === 'step') return [...parts, { type: 'step', step: event.step, state: 'running' }]
+  if (event.type === 'request') return [...parts, { type: 'request', request: event.request }]
+  if (event.type === 'request-end') {
+    return parts.map((part) => (part.type === 'request' && part.request.id === event.id ? { ...part, ended: true, reply: event.reply } : part))
+  }
   if (event.type === 'step-end') {
     return parts.map((part) => (part.type === 'step' && part.step.id === event.id ? { ...part, state: event.failed ? 'failed' : 'done' } : part))
   }
@@ -61,6 +68,8 @@ export function useChat({ about, service, model, effort, search, changing, shown
   }
   /** Also counts over a new chat, so no two questions have the same number. */
   const count = useRef(0)
+  // The stream can confirm a reply before its POST finishes, even when that response gets lost.
+  const posting = useRef(new Set<string>())
   /** The helper knows a chat only after its first question. */
   const isKnown = useRef(false)
   const last = messages.at(-1)
@@ -78,6 +87,7 @@ export function useChat({ about, service, model, effort, search, changing, shown
     change(() => ({ about: { docId, layout, selected } }))
     try {
       for await (const event of api.ask(docId, { chat, question, layout, selected, service, model, effort, search }, stop.signal)) {
+        if (event.type === 'request-end') posting.current.delete(event.id)
         if (event.type !== 'end') change(({ parts }) => ({ parts: withEvent(parts, event) }))
         else {
           const { problem } = event
@@ -112,6 +122,26 @@ export function useChat({ about, service, model, effort, search, changing, shown
     setMessages((all) => all.map((message) => (message.state === 'running' ? { ...message, state: 'stopped' } : message)))
   }
 
+  /** The first thing that the AI still waits for. */
+  const request = running ? last?.parts.find((part) => part.type === 'request' && !part.reply && !part.ended) : undefined
+  // Wait for confirmation before showing another request. Otherwise a later Always can overtake a No.
+  const reply = async (id: string, said: Reply) => {
+    const pending = posting.current
+    if (pending.has(id)) return
+    pending.add(id)
+    try {
+      await api.reply(chat, id, said)
+      if (pending.has(id)) {
+        const event = { type: 'request-end' as const, id, reply: said }
+        setMessages((all) => all.map((message) => message.state === 'running' ? { ...message, parts: withEvent(message.parts, event) } : message))
+      }
+    } catch (error) {
+      if (pending.has(id)) throw error
+    } finally {
+      pending.delete(id)
+    }
+  }
+
   const stopNow = useEffectEvent(stop)
 
   useEffect(() => {
@@ -141,6 +171,9 @@ export function useChat({ about, service, model, effort, search, changing, shown
   return {
     messages,
     running,
+    /** What the AI wants to know from the person now. */
+    request: request?.type === 'request' ? request.request : undefined,
+    reply,
     send,
     stop,
     /** Sends the last question again, in place of the answer that failed. */

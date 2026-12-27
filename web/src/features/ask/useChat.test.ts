@@ -14,6 +14,8 @@ type Options = Parameters<typeof useChat>[0]
 type Call = { url: string; body: Record<string, unknown>; signal?: AbortSignal; send: (...events: ChatEvent[]) => Promise<void>; close: () => Promise<void>; /** Without waiting until React has done everything. */ sendLater: (event: ChatEvent) => Promise<void> }
 
 const calls: Call[] = []
+/** The next requests do not arrive. */
+let isDown = false
 globalThis.fetch = (async (url: string, init: RequestInit) => {
   let stream!: ReadableStreamDefaultController<Uint8Array>
   const body = new ReadableStream<Uint8Array>({ start: (controller) => void (stream = controller) })
@@ -38,6 +40,7 @@ globalThis.fetch = (async (url: string, init: RequestInit) => {
       await new Promise((resolve) => setImmediate(resolve))
     },
   })
+  if (isDown) throw new TypeError('no network')
   return new Response(url.includes('/ask') ? body : '{}')
 }) as typeof fetch
 const asks = () => calls.filter(({ url }) => url.includes('/ask'))
@@ -47,6 +50,7 @@ let leave = () => {}
 afterEach(() => {
   leave()
   calls.length = 0
+  isDown = false
 })
 function open(first: Partial<Options> = {}) {
   const now: { chat: ReturnType<typeof useChat> } = { chat: undefined! }
@@ -191,6 +195,28 @@ test('leaving the page ends the chat, also when the browser keeps the page for t
   assert.deepEqual([now.chat.messages[0]!.state, others()], ['stopped', ['DELETE /api/chats/ID']])
 })
 
+test('a question of the AI waits for the reply, and comes back when the reply did not arrive', async () => {
+  const { now, ready } = open()
+  await ready
+  await act(async () => now.chat.send('Make a schedule'))
+  const request = { id: 'one', kind: 'search' as const, words: 'door width' }
+  await asks()[0]!.send({ type: 'request', request })
+  assert.deepEqual(now.chat.request, request)
+  isDown = true
+  await act(async () => assert.rejects(now.chat.reply('one', { permission: 'once' })))
+  assert.deepEqual(now.chat.request, request)
+  isDown = false
+  await act(async () => void (await now.chat.reply('one', { permission: 'once' })))
+  assert.equal(now.chat.request, undefined)
+  assert.deepEqual(calls.at(-1)?.body, { permission: 'once' })
+  await asks()[0]!.send({ type: 'request', request: { ...request, id: 'two' } }, { type: 'request', request: { ...request, id: 'three' } })
+  assert.deepEqual(now.chat.request, { ...request, id: 'two' })
+  await asks()[0]!.send({ type: 'request-end', id: 'two' })
+  assert.deepEqual(now.chat.request, { ...request, id: 'three' }, 'the AI does not wait for the second one any more')
+  await act(async () => now.chat.stop())
+  assert.equal(now.chat.request, undefined, 'nobody waits after a stop')
+})
+
 test('an answer that ends just after its last news is not asked for again', async () => {
   const { now, draw, ready } = open()
   await ready
@@ -256,4 +282,68 @@ test('neither Send nor Try again works without an agreed service', async () => {
   await draw({ service: undefined })
   await act(async () => now.chat.again())
   assert.equal(asks().length, 1)
+})
+
+test('the stream confirms an accepted reply even when the POST response is lost', async (t) => {
+  const { now, ready } = open()
+  await ready
+  await act(async () => now.chat.send('Find a size'))
+  const request = { id: 'one', kind: 'search' as const, words: 'door width' }
+  const reply = { permission: 'always' as const }
+  await asks()[0]!.send({ type: 'request', request })
+  let disconnect!: () => void
+  t.mock.method(globalThis, 'fetch', () => new Promise<Response>((_, reject) => {
+    disconnect = () => reject(new Error('Disconnected'))
+  }))
+  let sent!: Promise<void>
+  await act(async () => { sent = now.chat.reply(request.id, reply) })
+  const accepted = { type: 'request-end' as const, id: request.id, reply }
+  await asks()[0]!.send(accepted, { type: 'end' })
+  await act(async () => {
+    disconnect()
+    await sent
+  })
+  assert.deepEqual(now.chat.messages[0]!.parts[0], { type: 'request', request, ended: true, reply })
+})
+
+test('a delayed No cannot be overtaken by Always for another pending search', async (t) => {
+  const { now, ready } = open()
+  await ready
+  await act(async () => now.chat.send('Find sizes'))
+  const first = { id: 'one', kind: 'search' as const, words: 'door width' }
+  const next = { ...first, id: 'two', words: 'wall height' }
+  await asks()[0]!.send({ type: 'request', request: first }, { type: 'request', request: next })
+  let finish!: () => void
+  t.mock.method(globalThis, 'fetch', () => new Promise<Response>((resolve) => {
+    finish = () => resolve(Response.json({ ok: true }))
+  }))
+  let sent!: Promise<void>
+  await act(async () => { sent = now.chat.reply(first.id, { permission: 'no' }) })
+  assert.deepEqual(now.chat.request, first)
+  await act(async () => {
+    finish()
+    await sent
+  })
+  assert.deepEqual(now.chat.request, next)
+})
+
+test('a failed reply leaves the same interview open while another waits', async (t) => {
+  const { now, ready } = open()
+  await ready
+  await act(async () => now.chat.send('Plan rooms'))
+  const first = { id: 'one', kind: 'questions' as const, questions: [{ question: 'Which room?', several: false, choices: [] }] }
+  await asks()[0]!.send({ type: 'request', request: first }, { type: 'request', request: { ...first, id: 'two' } })
+  let disconnect!: () => void
+  t.mock.method(globalThis, 'fetch', () => new Promise<Response>((_, reject) => {
+    disconnect = () => reject(new Error('Disconnected'))
+  }))
+  let sent!: Promise<void>
+  await act(async () => { sent = now.chat.reply(first.id, { answers: [['Kitchen']] }) })
+  const during = now.chat.request
+  await act(async () => {
+    disconnect()
+    await assert.rejects(sent)
+  })
+  assert.deepEqual(during, first)
+  assert.deepEqual(now.chat.request, first)
 })

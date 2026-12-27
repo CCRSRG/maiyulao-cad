@@ -92,7 +92,7 @@ test('Claude Code starts sealed, and the question and the key are not in its arg
   assert.equal(after('--tools'), '')
   assert.equal(after('--setting-sources'), '')
   assert.equal(after('--permission-mode'), 'dontAsk')
-  assert.equal(after('--allowedTools'), 'mcp__drawing__look,mcp__drawing__ask')
+  assert.equal(after('--allowedTools'), 'mcp__drawing__look,mcp__drawing__ask,mcp__drawing__ask_person')
   for (const flag of ['--strict-mcp-config', '--disable-slash-commands', '--no-chrome']) assert.ok(args.includes(flag), flag)
   assert.equal(attachments, '1')
   assert.ok(!env.includes('ANTHROPIC_API_KEY'))
@@ -186,8 +186,8 @@ test('web search is only there when the person turned it on', async () => {
   assert.ok(!off.some(({ type }) => type === 'step'))
   await ask(doc, chat, 'SEARCH', { search: 'yes' })
   assert.deepEqual(allowed(), ['', false, true])
-  const on = await ask(doc, chat, 'SEARCH USE look', { search: true })
-  assert.deepEqual(allowed(), ['WebSearch', true, false])
+  const on = await askAndReply(doc, chat, 'SEARCH USE look', [{ permission: 'once' }], { search: true })
+  assert.deepEqual(allowed(), ['WebSearch', false, false])
   assert.deepEqual(on.filter(({ type }) => type.startsWith('step')), [
     { type: 'step', step: { id: 1, tool: 'search', title: 'usual door width' } }, { type: 'step-end', id: 1, failed: false },
     { type: 'step', step: { id: 2, tool: 'look' } }, { type: 'step-end', id: 2, failed: false },
@@ -497,6 +497,115 @@ test('a request that makes no sense never starts anything', async () => {
   assert.equal(starts().length, before)
 })
 
+/** Reads the answer as it comes, and replies to what the AI asks, or does something else. Stops when there is no reply left. */
+async function askAndReply(id: string, chat: string, question: string, replies: (Json | ((path: string) => unknown))[], more: Json = {}) {
+  const events: ChatEvent[] = []
+  const lines = (await send(id, chat, question, more)).body!.pipeThrough(new TextDecoderStream())
+  let left = ''
+  for await (const piece of lines) {
+    const all = (left + piece).split('\n')
+    left = all.pop()!
+    for (const event of all.map((line) => JSON.parse(line) as ChatEvent)) {
+      events.push(event)
+      if (event.type !== 'request') continue
+      const path = `/chats/${chat}/requests/${event.request.id}`
+      const wrong = event.request.kind === 'search' ? [{ answers: [] }] : [{ permission: 'once' }, { answers: [[]] }, { answers: [[' ']] }]
+      for (const body of wrong) assert.equal((await request(path, { method: 'POST', body: JSON.stringify(body) })).status, 422, 'a reply of the other kind, or without words')
+      const reply = replies.shift()
+      if (typeof reply === 'function') await reply(path)
+      else if (reply) assert.equal((await request(path, { method: 'POST', body: JSON.stringify(reply) })).status, 200)
+      else return events
+    }
+  }
+  return events
+}
+
+const idOf = (events: ChatEvent[]) => {
+  const asked = events.find((event) => event.type === 'request')
+  return asked?.type === 'request' ? asked.request.id : assert.fail('no request')
+}
+const lateReply = async (chat: string, id: unknown) => (await request(`/chats/${chat}/requests/${id}`, { method: 'POST', body: '{"answers":[]}' })).status
+
+test('the AI waits for the reply of the person, and gets it in their words', async () => {
+  const [doc, chat] = [await openPlan(), randomUUID()]
+  const events = await askAndReply(doc, chat, 'INTERVIEW', [{ answers: [['Inside the walls'], ['Area', 'and the height'], null] }])
+  const asked = events.find((event) => event.type === 'request')
+  assert.ok(asked?.type === 'request' && asked.request.kind === 'questions')
+  assert.deepEqual(asked.request.questions.map(({ several, choices }) => [several, choices.length]), [[false, 3], [true, 4], [false, 0]])
+  const said = JSON.parse(logged().findLast((entry) => entry.replied)!.replied as string) as { answer: unknown }[]
+  assert.deepEqual(said.slice(0, 2).map(({ answer }) => answer), [['Inside the walls'], ['Area', 'and the height']])
+  assert.match(String(said[2]?.answer), /^Skipped/)
+  assert.equal(problemOf(events), undefined)
+  assert.equal(await lateReply(chat, idOf(events)), 422, 'nothing waits any more')
+})
+
+test('every search asks first, until the person always allows it in this chat', async () => {
+  const [doc, chat] = [await openPlan(), randomUUID()]
+  const permits = () => logged().filter((entry) => entry.permit).map(({ permit }) => (permit as Json).behavior)
+  const before = permits().length
+  const no = await askAndReply(doc, chat, 'SEARCH', [{ permission: 'no' }], { search: true })
+  assert.deepEqual(no.find((event) => event.type === 'request'), { type: 'request', request: { id: idOf(no), kind: 'search', words: 'usual door width' } })
+  assert.deepEqual(no.find((event) => event.type === 'step-end'), { type: 'step-end', id: 1, failed: true })
+  await askAndReply(doc, chat, 'SEARCH', [{ permission: 'always' }], { search: true })
+  const free = await askAndReply(doc, chat, 'SEARCH', [], { search: true })
+  assert.ok(!free.some((event) => event.type === 'request'))
+  assert.deepEqual(permits().slice(before), ['deny', 'allow', 'allow'])
+  assert.deepEqual((logged().findLast((entry) => entry.permit)!.permit as Json).updatedInput, { query: 'usual door width' }, 'nothing goes out that the person did not see')
+  const { args } = starts().at(-1)!
+  assert.equal(args[args.indexOf('--permission-prompt-tool') + 1], 'mcp__drawing__permit')
+  assert.ok(!args[args.indexOf('--allowedTools') + 1]!.includes('WebSearch'), 'or it would not ask')
+})
+
+test('always also allows the searches that wait already, and they leave the page', async () => {
+  const [doc, chat] = [await openPlan(), randomUUID()]
+  // The second one gets no reply of its own. It has to wait already when the first one gets its reply.
+  const always = async (path: string) => {
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    assert.equal((await request(path, { method: 'POST', body: '{"permission":"always"}' })).status, 200)
+  }
+  const events = await askAndReply(doc, chat, 'SEARCH TWICE', [always, () => {}], { search: true })
+  assert.equal(problemOf(events), undefined)
+  assert.equal(events.filter(({ type }) => type === 'request-end').length, 2)
+})
+
+test('no other tool can get a permission', async () => {
+  const events = await ask(await openPlan(), randomUUID(), 'SEARCH OTHER TOOL', { search: true })
+  assert.ok(!events.some(({ type }) => type === 'request'))
+  assert.equal((logged().findLast((entry) => entry.permit)!.permit as Json).behavior, 'deny')
+})
+
+test('a question goes away when the AI does not wait for it any more', async () => {
+  const [doc, chat] = [await openPlan(), randomUUID()]
+  const events = await ask(doc, chat, 'INTERVIEW GIVES UP')
+  assert.equal(problemOf(events), undefined)
+  assert.ok(events.findIndex(({ type }) => type === 'request-end') > events.findIndex(({ type }) => type === 'request'))
+  assert.equal(await lateReply(chat, idOf(events)), 422)
+})
+
+test('no reply is accepted after the AI program is gone, or after a stop', async () => {
+  const [doc, chat] = [await openPlan(), randomUUID()]
+  const died = await askAndReply(doc, chat, 'INTERVIEW', [() => process.kill(starts().at(-1)!.pid, 'SIGKILL')])
+  assert.ok(problemOf(died))
+  assert.equal(await lateReply(chat, idOf(died)), 422)
+  const stopped = await askAndReply(doc, chat, 'INTERVIEW', [])
+  await until(() => !isRunning(starts().at(-1)!.pid))
+  assert.equal(await lateReply(chat, idOf(stopped)), 422)
+})
+
+test('two chats never have a question with the same number', async () => {
+  const doc = await openPlan()
+  const [one, two] = [await askAndReply(doc, randomUUID(), 'INTERVIEW', []), await askAndReply(doc, randomUUID(), 'INTERVIEW', [])]
+  assert.notEqual(idOf(one), idOf(two))
+})
+
+test('a stop also ends a question that waits', async () => {
+  const [doc, chat] = [await openPlan(), randomUUID()]
+  await askAndReply(doc, chat, 'INTERVIEW', [])
+  const { pid } = starts().at(-1)!
+  await request(`/chats/${chat}`, { method: 'DELETE' })
+  await until(() => !isRunning(pid))
+})
+
 test('nothing is shown when Claude Code does not say which tools it has', async () => {
   const events = await ask(await openPlan(), randomUUID(), 'NO START')
   assert.deepEqual([textOf(events), problemOf(events)?.code], ['', 'AI_NOT_SEALED'])
@@ -524,4 +633,28 @@ test('a changed AI service gets no question before the person agrees to it', asy
     assert.equal(problemOf(events)?.code, 'AI_OTHER_SERVICE')
   }
   assert.equal(starts().length, before)
+})
+
+test('only explicit skips and the right number of answers can finish an interview', async () => {
+  const check = async (path: string) => {
+    const reply = (answers: unknown[]) => request(path, { method: 'POST', body: JSON.stringify({ answers }) })
+    const malformed = [[], [null], [null, null, null, null], [['one', 'two'], null, null], [null, null, ['yes', 'no']]]
+    for (const answers of malformed) assert.equal((await reply(answers)).status, 422)
+    assert.equal((await reply([null, null, null])).status, 200)
+  }
+  const events = await askAndReply(await openPlan(), randomUUID(), 'INTERVIEW', [check])
+  assert.equal(problemOf(events), undefined)
+})
+
+test('identical searches that finish out of order keep separate decisions', async () => {
+  for (const second of ['once', 'no']) {
+    const replies = [{ permission: 'no' }, { permission: second }]
+    const events = await askAndReply(await openPlan(), randomUUID(), 'SEARCH TWICE', [...replies], { search: true })
+    const results = events.filter((event) => event.type === 'step-end')
+    assert.equal(results.length, 2)
+    assert.deepEqual(results.map(({ failed }) => failed), [second === 'no', true])
+    const requests = events.filter((event) => event.type === 'request')
+    assert.deepEqual(events.filter((event) => event.type === 'request-end'),
+      requests.map(({ request }, i) => ({ type: 'request-end', id: request.id, reply: replies[i] })))
+  }
 })

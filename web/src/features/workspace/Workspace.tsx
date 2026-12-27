@@ -230,7 +230,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
   }
   const openAskBar = () => {
     if (askShown) {
-      askPanel?.querySelector('textarea')?.focus()
+      askPanel?.querySelector<HTMLElement>('textarea, [data-ask][role="group"]')?.focus()
       return
     }
     // It stays open while there is text in it.
@@ -689,6 +689,7 @@ export function Workspace({ doc, edits, before, theme, opening, notify, toast, .
                       onWide={setAskWide}
                       onOpen={() => changeTab('ask')}
                       onClose={closeAsk}
+                      onProblem={(error) => notify(errorText(error, t), { bad: true })}
                     />
                   ) : <RestBar selected={asked.length} onOpen={openAskBar} />)}
                 </div>

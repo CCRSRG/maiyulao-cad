@@ -13,12 +13,16 @@ import { linesOf } from '../lines.ts'
 import { cleanEnvironment, serviceHost } from './environment.ts'
 import { listModels } from './models.ts'
 import { askProgram, findClaude, startProgram, stopProgram } from './program.ts'
+import { quietClock } from './quietClock.ts'
 import { problemOf, Reader, SEARCH, SERVER, toolName } from './reader.ts'
 
 /** When the person has not chosen: quick, good with numbers, and light on their plan. */
 const MODEL = 'sonnet'
 /** Long thinking still prints something now and then. After this long without a word, it hangs. */
 const QUIET_MS = 3 * 60 * 1000
+
+/** A person may think, or be at lunch, before they reply to a question of the AI. */
+const REPLY_MS = 24 * 60 * 60 * 1000
 
 const missing = () => new AiError('AI_MISSING', 'Claude Code is not installed.')
 
@@ -28,7 +32,9 @@ const missing = () => new AiError('AI_MISSING', 'Claude Code is not installed.')
  * `CLAUDE_CODE_DISABLE_ATTACHMENTS` in `environment.ts` belongs to this too. The reader checks the list of tools again.
  */
 const sealed = (search = false) => [
-  '--setting-sources', '', '--tools', search ? SEARCH : '', '--strict-mcp-config', '--disable-slash-commands', '--no-chrome', '--permission-mode', 'dontAsk',
+  '--setting-sources', '', '--tools', search ? SEARCH : '', '--strict-mcp-config', '--disable-slash-commands', '--no-chrome',
+  // With the search, it asks the page before each one. It has no other tool that would need to ask.
+  ...(search ? ['--permission-mode', 'default', '--permission-prompt-tool', toolName('permit')] : ['--permission-mode', 'dontAsk']),
 ]
 
 async function status(): Promise<AiStatus> {
@@ -47,7 +53,7 @@ async function status(): Promise<AiStatus> {
 /** The key is in a file, because other people on the computer can read the arguments of a program. */
 const writeSecret = async ({ secretFile, tools }: Turn) => {
   await rm(secretFile, { force: true })
-  const server = { type: 'http', url: tools.url, headers: { Authorization: `Bearer ${tools.key}` }, alwaysLoad: true }
+  const server = { type: 'http', url: tools.url, headers: { Authorization: `Bearer ${tools.key}` }, alwaysLoad: true, timeout: REPLY_MS }
   await writeFile(secretFile, JSON.stringify({ mcpServers: { [SERVER]: server } }), { mode: 0o600 })
 }
 
@@ -64,7 +70,7 @@ async function answer(turn: Turn) {
 
   const args = [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', ...sealed(turn.search),
-    '--mcp-config', turn.secretFile, '--allowedTools', [...tools.names.map(toolName), ...(turn.search ? [SEARCH] : [])].join(','),
+    '--mcp-config', turn.secretFile, '--allowedTools', tools.names.map(toolName).join(','),
     '--system-prompt', turn.instructions, '--model', turn.model ?? MODEL, ...(turn.effort ? ['--effort', turn.effort] : []),
     ...(session ? ['--resume', session.id] : ['--session-id', randomUUID()]),
   ]
@@ -76,19 +82,17 @@ async function answer(turn: Turn) {
   let failed: Error | undefined
   child.once('error', (error) => (failed = error))
   let quiet = false
-  const giveUp = () => {
+  const clock = quietClock(QUIET_MS, turn.askedUntil, () => {
     quiet = true
     void stopProgram(child)
-  }
-  let clock = setTimeout(giveUp, QUIET_MS)
+  })
   const stop = () => void stopProgram(child)
   signal.addEventListener('abort', stop, { once: true })
   child.stdin.end(turn.question)
 
   try {
     for await (const line of linesOf(child.stdout)) {
-      clearTimeout(clock)
-      clock = setTimeout(giveUp, QUIET_MS)
+      clock.heard()
       if (signal.aborted) break
       const message = parseJson(line)
       if (!message) continue
@@ -104,7 +108,7 @@ async function answer(turn: Turn) {
       if (reader.done) return
     }
   } finally {
-    clearTimeout(clock)
+    clock.stop()
     signal.removeEventListener('abort', stop)
     // Without a reader, it could wait for one forever.
     child.stdout.resume()

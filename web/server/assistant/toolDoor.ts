@@ -12,11 +12,19 @@ export type Tool = {
   name: AiTool
   description: string
   inputSchema: Json
-  /** Gives the answer for the AI. An error it throws is told to the AI, which can then try something else. */
-  run: (input: Json) => Promise<string>
+  /** Waits for the person. The AI program hears that it still runs, or it would give up. */
+  waits?: boolean
+  /** Not for the AI, only for the program it runs in. */
+  isHidden?: boolean
+  /**
+   * Gives the answer for the AI. An error it throws is told to the AI, which can then try something else.
+   * `gone` tells that nobody waits for the answer any more.
+   */
+  run: (input: Json, gone: AbortSignal) => Promise<string>
 }
 
 const MAX_REQUEST = 1024 * 1024
+const ALIVE_MS = 15_000
 const VERSION = '2025-06-18'
 
 function sameKey(sent: string | undefined, key: string): boolean {
@@ -32,7 +40,7 @@ function sameKey(sent: string | undefined, key: string): boolean {
 export async function openDoor(tools: Tool[]): Promise<ToolDoor & { close: () => void }> {
   const key = randomBytes(32).toString('hex')
 
-  const answer = async ({ method, params }: Json): Promise<Json> => {
+  const answer = async ({ method, params }: Json, gone: AbortSignal): Promise<Json> => {
     const { name, arguments: input, protocolVersion } = (params ?? {}) as Json
     if (method === 'initialize') {
       return { protocolVersion: typeof protocolVersion === 'string' ? protocolVersion : VERSION, capabilities: { tools: {} }, serverInfo: { name: 'maiyulao-web', version: '1' } }
@@ -41,13 +49,14 @@ export async function openDoor(tools: Tool[]): Promise<ToolDoor & { close: () =>
     const tool = method === 'tools/call' && tools.find((one) => one.name === name)
     if (!tool) return Promise.reject(new Error('Not here.'))
     try {
-      return { content: [{ type: 'text', text: await tool.run((input ?? {}) as Json) }] }
+      return { content: [{ type: 'text', text: await tool.run((input ?? {}) as Json, gone) }] }
     } catch (error) {
       const said = error instanceof CliError ? error.message : 'This did not work.'
       return { content: [{ type: 'text', text: said }], isError: true }
     }
   }
 
+  const waiting = new Map<string | number, AbortController>()
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const send = (status: number, body?: Json) =>
       response.writeHead(status, body && { 'content-type': 'application/json' }).end(body && JSON.stringify(body))
@@ -57,9 +66,35 @@ export async function openDoor(tools: Tool[]): Promise<ToolDoor & { close: () =>
     const body = parseJson(await text(limited(request, MAX_REQUEST, () => new CliError('REQUEST_TOO_BIG', 'Too much.'))))
     if (!body) return send(400)
     // A message without a number is only news, such as "initialized".
-    if (body.id === undefined) return send(202)
+    if (body.id === undefined) {
+      if (body.method === 'notifications/cancelled') {
+        const id = (body.params as Json | undefined)?.requestId
+        if (typeof id === 'number' || typeof id === 'string') waiting.get(id)?.abort()
+      }
+      return send(202)
+    }
     const { id } = body
-    await answer(body).then(
+    const gone = new AbortController()
+    response.once('close', () => gone.abort())
+    const isLong = body.method === 'tools/call' && tools.some(({ name, waits }) => waits && name === (body.params as Json | undefined)?.name)
+    if (isLong) {
+      if ((typeof id !== 'string' && typeof id !== 'number') || waiting.has(id)) return send(400)
+      waiting.set(id, gone)
+      const say = (message: Json) => response.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', ...message })}\n\n`)
+      const { progressToken } = ((body.params as Json)._meta ?? {}) as Json
+      let progress = 0
+      const alive = setInterval(() => {
+        if (progressToken === undefined) response.write(': waiting\n\n')
+        else say({ method: 'notifications/progress', params: { progressToken, progress: ++progress } })
+      }, ALIVE_MS)
+      response.once('close', () => clearInterval(alive))
+      response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }).flushHeaders()
+      const result = await answer(body, gone.signal).finally(() => waiting.delete(id))
+      if (!gone.signal.aborted) say({ id, result })
+      response.end()
+      return
+    }
+    await answer(body, gone.signal).then(
       (result) => send(200, { jsonrpc: '2.0', id, result }),
       () => send(200, { jsonrpc: '2.0', id, error: { code: -32601, message: 'Not here.' } }),
     )
@@ -71,7 +106,7 @@ export async function openDoor(tools: Tool[]): Promise<ToolDoor & { close: () =>
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
     key,
-    names: tools.map(({ name }) => name),
+    names: tools.filter(({ isHidden }) => !isHidden).map(({ name }) => name),
     close: () => {
       server.close()
       server.closeAllConnections()
