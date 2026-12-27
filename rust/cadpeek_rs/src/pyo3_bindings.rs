@@ -7,7 +7,7 @@ use crate::doc_loader::{self, clear_cad_doc_cache};
 use crate::error_classify::{CadError, CadErrorCode};
 use crate::text_decode::maybe_trim_heap;
 use crate::{
-    batch_frames, command_dispatch, domains, health_annotate, pdf_export, render, scene_ir,
+    batch_frames, command_dispatch, health_annotate, pdf_export, plugin_host, render, scene_ir,
     svg_labels, symbol_match, tiles, topology, BUILD_GIT_HEAD, BUILD_ID, BUILD_SRC_HASH,
     CORE_VERSION,
 };
