@@ -1,7 +1,7 @@
 import type { DrawTool, ScriptTool } from './types.ts'
 
 export type CommandId =
-  | DrawTool | ScriptTool | 'undo' | 'redo' | 'distance' | 'pan' | 'zoom' | 'note' | 'save' | 'open'
+  | DrawTool | ScriptTool | 'undo' | 'redo' | 'distance' | 'pan' | 'zoom' | 'note' | 'save' | 'open' | 'newDrawing'
   | 'grid' | 'gridSnap' | 'ortho' | 'lineWeights' | 'properties' | 'textEdit' | 'help'
 
 /** AutoCAD's names, the short one first. NOTE is the only one that AutoCAD does not have. */
@@ -46,6 +46,7 @@ export const COMMANDS: { id: CommandId; names: string[] }[] = [
   { id: 'note', names: ['NOTE'] },
   { id: 'save', names: ['SAVE', 'QSAVE', 'SAVEAS'] },
   { id: 'open', names: ['OPEN'] },
+  { id: 'newDrawing', names: ['NEW', 'QNEW'] },
   { id: 'grid', names: ['GRID'] },
   { id: 'gridSnap', names: ['SNAP', 'SN'] },
   { id: 'ortho', names: ['ORTHO'] },

@@ -30,6 +30,7 @@ export type Layers = { groups: LayerGroup[] }
 
 export type Measure = {
   units: Units
+  total_visible_entities: number
   total_linear_length: number
   total_net_area: number
   loops_incomplete: boolean

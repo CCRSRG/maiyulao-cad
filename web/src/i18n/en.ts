@@ -13,6 +13,10 @@ export const en = {
     tagline: 'Open, measure and check CAD drawings',
     drop: 'Drop a drawing here',
     choose: 'or click to choose a DWG or DXF file',
+    new: 'New drawing',
+    newIn: { mm: 'Millimeters', in: 'Feet and inches' },
+    /** The part of the empty sheet that is on screen at first. */
+    newSize: { mm: '20 × 12 m', in: '60 × 40 ft' },
     samples: 'Or try a sample',
     private: 'Files stay on this computer. Nothing is uploaded.',
     reading: 'Reading the drawing',
@@ -36,7 +40,7 @@ export const en = {
     unknown: 'units',
   },
   header: {
-    openAnother: (file: string) => `${file}. Open another drawing`,
+    file: (file: string) => `${file}. Open or start a drawing`,
     sheet: 'Sheet',
     /** The drawing space that every file has. Other sheets keep the name from the file. */
     model: 'Model',
@@ -61,6 +65,8 @@ export const en = {
   viewer: {
     label: 'Drawing. Scroll to zoom and drag the wheel button to move.',
     drawingSheet: 'Drawing the sheet',
+    toModel: 'Go to Model',
+    unseen: 'This sheet looks empty, but it has objects that cannot be shown. They may be on a hidden layer or in a linked file that is missing.',
     noLines: 'The exact lines of this sheet could not be read.',
     gettingLines: 'Reading the exact lines…',
   },
@@ -117,6 +123,7 @@ export const en = {
     note: 'Add a note',
     save: 'Save as a new file',
     open: 'Open a drawing',
+    newDrawing: 'New drawing',
     grid: 'Grid',
     gridSnap: 'Snap to grid',
     ortho: 'Ortho',
@@ -312,6 +319,7 @@ export const en = {
     noPrevious: 'There is no last change to select again.',
     nothingToSave: 'Nothing has changed, so there is nothing to save.',
     unsavedTitle: 'Save your changes first?',
+    unsavedNew: (file: string) => `${file} is not saved as a file yet. What you drew is lost when another drawing opens.`,
     unsavedDetail: (file: string) => `The changes to ${file} are lost when another drawing opens. Your original file stays as it was.`,
     saveCopy: 'Save as a new file',
     discard: 'Do not save',
@@ -488,10 +496,13 @@ export const en = {
     lists: 'Takeoff list',
     copies: 'Copy of the drawing',
     edited: 'Drawing with my changes',
+    newDetail: 'Everything you drew, as a new file',
     editedDetail: 'A new file. The original stays as it was',
     notEdited: 'Nothing has changed yet',
     withNotes: (n: number) => `Includes your ${n === 1 ? 'note' : `${n} notes`}`,
     needsNote: 'Add a note first',
+    asDxf: 'DXF file',
+    asDxfDetail: 'For other CAD programs',
     pdf: 'PDF',
     pdfDetail: 'This sheet, with sharp lines',
     pdfAll: 'PDF of every sheet',
@@ -601,7 +612,7 @@ export const en = {
   },
   /** Problems by code, from the page, the helper or the CLI. */
   errors: {
-    EMPTY_DRAWING: 'This sheet is empty. Try another sheet or another file.',
+    EMPTY_DRAWING: 'There is nothing on this sheet.',
     PARSE_ERROR: 'This file could not be read. It may be damaged, or not a real DWG or DXF.',
     UNSUPPORTED_FORMAT: 'This kind of file is not supported. Please choose a DWG or DXF file.',
     UNSUPPORTED_FILE: 'Please choose a .dwg or .dxf file.',

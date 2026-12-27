@@ -73,6 +73,7 @@ export function shortcutsFor(os: Os, { shortcuts: words, commands }: Messages): 
         command('note'),
         command('save', keys.save),
         command('open', keys.open),
+        command('newDrawing'),
         { action: words.repeat, keys: keys.finish },
         { action: words.cancel, keys: keys.cancel },
       ],
