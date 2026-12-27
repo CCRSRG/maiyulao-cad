@@ -640,6 +640,7 @@ export const zhCN: Messages = {
     CLI_MISSING: '没有安装 CAD 程序，请先安装 maiyulao-cad 再试。',
     CLI_TOO_OLD: '这个版本的 maiyulao-cad 不能回答 AI 的问题，请安装新版本再试。',
     AI_MISSING: '没有安装 Claude Code，请先安装并登录，然后重试。',
+    AI_OTHER_SERVICE: 'Claude Code 已切换到其他服务。请确认问题将发送到哪里，然后重试。',
     AI_SIGNED_OUT: 'Claude Code 没有登录，请在终端中运行 "claude auth login"，然后重试。',
     AI_LIMIT: '您的 Claude 套餐用量已达上限。',
     AI_BILLING: 'Anthropic 无法扣款，请检查您的账户，然后重试。',

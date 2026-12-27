@@ -667,6 +667,7 @@ export const en = {
     CLI_MISSING: 'The CAD program is not installed. Install maiyulao-cad, then try again.',
     CLI_TOO_OLD: 'This version of maiyulao-cad cannot answer the AI. Install a newer one, then try again.',
     AI_MISSING: 'Claude Code is not installed. Install it, sign in, then try again.',
+    AI_OTHER_SERVICE: 'Claude Code now uses another service. Check where your question will go before trying again.',
     AI_SIGNED_OUT: 'Claude Code is not signed in. Run "claude auth login" in a terminal, then try again.',
     AI_LIMIT: 'You have reached the limit of your Claude plan.',
     AI_BILLING: 'Anthropic could not take the payment. Check your account, then try again.',
