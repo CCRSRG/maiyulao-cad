@@ -70,6 +70,16 @@ pub fn edit_from_file(file: &str, input: &str, out: &str) -> Result<Value, Strin
     edit(file, &read_spec(input)?, out)
 }
 
+pub fn edit_from_file_with_opts(
+    file: &str,
+    input: &str,
+    out: &str,
+    strict: bool,
+) -> Result<Value, crate::CadError> {
+    let spec = read_spec(input).map_err(crate::CadError::from)?;
+    edit_lossy::edit_extended_cli_compat(file, &spec, out, strict)
+}
+
 const MAX_SPEC_JSON_BYTES: u64 = 64 * 1024 * 1024;
 
 fn read_spec(input: &str) -> Result<Value, String> {
@@ -194,7 +204,7 @@ pub fn create_with_version_typed(
     let mut drawing = Drawing::deserialize(spec).map_err(|e| {
         let detail = locate_spec_error(spec).unwrap_or_else(|| format!("drawing: {e}"));
         crate::CadError::invalid_args(format!(
-            "{detail} (see drawing_schema in `maiyulao-cad schema annotate`)"
+            "{detail} (see `maiyulao-cad eval --dts` or `maiyulao-cad annotate --help`)"
         ))
     })?;
     if let Some(ver) = dwg_version {

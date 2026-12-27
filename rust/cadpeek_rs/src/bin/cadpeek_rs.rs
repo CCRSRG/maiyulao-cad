@@ -272,7 +272,7 @@ CRITICAL RULES FOR AI AGENTS:
     custom objects), inform the user that full 3D/proprietary geometry requires AutoCAD/ODA.
   * For VLM context efficiency, keep --max-kb <= 100 and --max-px <= 1200.
   * Set MAIYULAO_SHX_DIR (alias CADPEEK_SHX_DIR) or pass --shx-dir <DIR> to enable native AutoCAD .shx vector fonts.
-  * Run `maiyulao-cad schema` or `maiyulao-cad <SUBCOMMAND> --help` for exact flags and JSON fields.";
+  * Run `maiyulao-cad eval --dts` or `maiyulao-cad <SUBCOMMAND> --help` for exact flags and JSON fields.";
 
 #[derive(Parser)]
 #[command(
@@ -1464,7 +1464,7 @@ EXAMPLES:
   maiyulao-cad annotate drawing.dwg -o reviewed.dwg --notes-json notes.json --include-audit --json
   maiyulao-cad annotate drawing.dwg -o review_overlay.dwg --overlay --note \"1200,850,Check beam depth\" --json
 AI AGENT NOTES:
-  * --create takes JSON, see maiyulao-cad schema annotate for drawing_schema. The output must be new.
+  * --create takes JSON, see maiyulao-cad eval --dts or maiyulao-cad annotate --help. The output must be new.
   * --overlay creates a lightweight standalone XREF Overlay (.dwg/.dxf) referencing the untouched source file.
   * Supports both .dxf and .dwg output paths (via DxfWriter / DwgWriter).
   * Strictly refuses to overwrite the input CAD file (must specify a distinct -o .dxf/.dwg path).
@@ -1479,8 +1479,8 @@ AI AGENT NOTES:
         /// Target DWG/DXF format version for --create (AC1032/2018, AC1027/2013, AC1024/2010, AC1021/2007)
         #[arg(long = "dwg-version", requires = "create")]
         dwg_version: Option<String>,
-        /// Apply a JSON transaction to Model or sheet entities. Use - for stdin. See schema annotate.
-        #[arg(long, requires = "file", conflicts_with_all = ["create", "note", "notes_json", "include_audit", "layer", "layout", "no_rotate", "allow_lossy_dwg", "strict_lossless", "overlay", "context", "save_context"])]
+        /// Apply a JSON transaction to Model or sheet entities. Use - for stdin. See maiyulao-cad eval --dts.
+        #[arg(long, requires = "file", conflicts_with_all = ["create", "note", "notes_json", "include_audit", "layer", "layout", "no_rotate", "overlay", "context", "save_context"])]
         edit: Option<String>,
         /// Output .dxf or .dwg file path (must differ from input file)
         #[arg(short = 'o', long = "out")]
@@ -3548,7 +3548,41 @@ fn run(cli: Cli, raw_args: &[String], eval_failed: &mut bool) -> Result<(), CadE
             }
             Ok(())
         })?,
-        Commands::Render(args) => _rust_core::with_request_layout_snapshot(&args.common.file, &args.common.layout, || -> Result<(), CadError> {
+        Commands::Render(args) => {
+            let in_lower = args.common.file.to_ascii_lowercase();
+            let out_lower = args.out.to_ascii_lowercase();
+            if in_lower.ends_with(".pdf") && (out_lower.ends_with(".dwg") || out_lower.ends_with(".dxf")) {
+                let page = args
+                    .common
+                    .layout
+                    .trim()
+                    .trim_start_matches("Page ")
+                    .trim_start_matches("page ")
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|&p| p >= 1)
+                    .unwrap_or(1);
+                let mut opts = serde_json::Map::new();
+                opts.insert("page".into(), serde_json::json!(page));
+                opts.insert("mode".into(), serde_json::json!("recover"));
+                opts.insert("useSourceIdentity".into(), serde_json::json!(true));
+                let val = _rust_core::compiler_host::pdf_import::import_pdf_in_process(
+                    Path::new(&args.common.file),
+                    Path::new(&args.out),
+                    Some(&opts),
+                )
+                .map_err(|e| CadError::from_message(&e))?;
+                if args.common.json {
+                    print_json_pretty(&val)?;
+                } else {
+                    println!(
+                        "Imported PDF page {} -> {} ({} vector, {} text entities)",
+                        val["page"], val["out_path"], val["vector_entities"], val["text_entities"]
+                    );
+                }
+                return Ok(());
+            }
+            _rust_core::with_request_layout_snapshot(&args.common.file, &args.common.layout, || -> Result<(), CadError> {
             let renderer_backend = args
                 .renderer
                 .parse::<RenderBackend>()
@@ -3810,7 +3844,8 @@ fn run(cli: Cli, raw_args: &[String], eval_failed: &mut bool) -> Result<(), CadE
                 rule_pack_ctx::persist_rule_pack_context(Path::new(req.file), &pack)?;
             }
             Ok(())
-        })?,
+        })?
+        }
         Commands::Loops {
             file,
             layout,
@@ -4707,7 +4742,12 @@ fn run(cli: Cli, raw_args: &[String], eval_failed: &mut bool) -> Result<(), CadE
             }
             let file = file.ok_or("InvalidArgs: provide a source drawing or --create <spec.json>")?;
             if let Some(spec) = edit {
-                let result = _rust_core::drawing::edit_from_file(&file, &spec, &out)?;
+                let result = _rust_core::drawing::edit_from_file_with_opts(
+                    &file,
+                    &spec,
+                    &out,
+                    strict_lossless,
+                )?;
                 if json || result["published"] != true {
                     print_json_pretty(&result)?;
                 } else {
@@ -4715,6 +4755,11 @@ fn run(cli: Cli, raw_args: &[String], eval_failed: &mut bool) -> Result<(), CadE
                 }
                 return Ok(());
             }
+            let effective_allow_lossy = if strict_lossless && !allow_lossy_dwg {
+                false
+            } else {
+                true
+            };
             let mut all_notes: Vec<ReviewAnnotation> = Vec::new();
             if let Some(ref np) = notes_json {
                 all_notes.extend(parse_notes_json_file(np)?);
@@ -4731,7 +4776,7 @@ fn run(cli: Cli, raw_args: &[String], eval_failed: &mut bool) -> Result<(), CadE
                     layer: Some(&layer),
                     layout: &layout,
                     auto_rotate: !no_rotate,
-                    allow_lossy_dwg,
+                    allow_lossy_dwg: effective_allow_lossy,
                     strict_lossless,
                     overlay,
                     ctx: _rust_core::command_dispatch::ContextOpts {

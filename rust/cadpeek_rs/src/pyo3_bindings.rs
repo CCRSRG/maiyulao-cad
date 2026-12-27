@@ -913,10 +913,46 @@ fn compute_health_json(
 }
 
 #[pyfunction]
+fn compiler_dts() -> &'static str {
+    crate::compiler_host::COMPILER_DTS
+}
+
+#[pyfunction]
+#[pyo3(signature = (code, workspace=None, allow_external_xrefs=false, max_instructions=None))]
+fn eval_cad_json(
+    py: Python<'_>,
+    code: String,
+    workspace: Option<String>,
+    allow_external_xrefs: bool,
+    max_instructions: Option<usize>,
+) -> PyResult<String> {
+    if allow_external_xrefs {
+        crate::fidelity_ext::set_allow_external_xrefs(true);
+    }
+    let out = compute(py, move || {
+        let mut opts = crate::compiler_host::CompilerEvalOpts {
+            workspace: workspace.map(std::path::PathBuf::from),
+            filename: "<python-eval>.js".to_owned(),
+            ..Default::default()
+        };
+        if let Some(budget) = max_instructions {
+            opts.max_instructions = budget;
+        }
+        let val = match crate::compiler_host::eval_cad_script(&code, &opts) {
+            Ok(v) | Err(v) => v,
+        };
+        serde_json::to_string(&val).map_err(|e| e.to_string())
+    });
+    out.map_err(map_err)
+}
+
+#[pyfunction]
 fn edit_drawing_json(py: Python<'_>, file: &str, spec_json: &str, out_path: &str) -> PyResult<String> {
     compute(py, || {
         let spec = serde_json::from_str(spec_json).map_err(|e| format!("InvalidArgs: {e}"))?;
-        crate::drawing::edit(file, &spec, out_path).map(|value| value.to_string())
+        crate::drawing::edit_lossy::edit_extended_cli_compat(file, &spec, out_path, false)
+            .map(|value| value.to_string())
+            .map_err(String::from)
     }).map_err(map_err)
 }
 
@@ -929,7 +965,7 @@ fn create_drawing_json(py: Python<'_>, spec_json: &str, out_path: &str) -> PyRes
 }
 
 #[pyfunction]
-#[pyo3(signature = (input_path, out_dxf_path, notes_json="[]", include_audit_anomalies=false, layer_name=None, layout="auto", auto_rotate=true, allow_lossy_dwg=false, strict_lossless=false))]
+#[pyo3(signature = (input_path, out_dxf_path, notes_json="[]", include_audit_anomalies=false, layer_name=None, layout="auto", auto_rotate=true, allow_lossy_dwg=None, strict_lossless=false))]
 #[allow(clippy::too_many_arguments)]
 fn annotate_review_dxf_json(
     py: Python<'_>,
@@ -940,9 +976,10 @@ fn annotate_review_dxf_json(
     layer_name: Option<String>,
     layout: &str,
     auto_rotate: bool,
-    allow_lossy_dwg: bool,
+    allow_lossy_dwg: Option<bool>,
     strict_lossless: bool,
 ) -> PyResult<String> {
+    let effective_allow_lossy = allow_lossy_dwg.unwrap_or(!strict_lossless);
     let trimmed = notes_json.trim();
     let notes: Vec<health_annotate::ReviewAnnotation> = if trimmed.is_empty() {
         Vec::new()
@@ -961,7 +998,7 @@ fn annotate_review_dxf_json(
                 layer_name.as_deref(),
                 &layout_owned,
                 auto_rotate,
-                allow_lossy_dwg,
+                effective_allow_lossy,
                 strict_lossless,
             )
         }));
@@ -1151,6 +1188,8 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(build_id, m)?)?;
     m.add_function(wrap_pyfunction!(build_src_hash, m)?)?;
     m.add_function(wrap_pyfunction!(build_git_head, m)?)?;
+    m.add_function(wrap_pyfunction!(compiler_dts, m)?)?;
+    m.add_function(wrap_pyfunction!(eval_cad_json, m)?)?;
     m.add_function(wrap_pyfunction!(clear_cache, m)?)?;
     m.add_function(wrap_pyfunction!(probe_file, m)?)?;
     m.add_function(wrap_pyfunction!(inspect_file, m)?)?;
